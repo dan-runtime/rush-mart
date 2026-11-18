@@ -26,6 +26,13 @@ import {
   TrophyVaultItem,
   VaultTarget,
 } from './types';
+import { sortTargetsByStrategy } from './utils/payoffEngine';
+import {
+  playEnergySpend,
+  playPaydayDrop,
+  playStrikeHit,
+  playVaultCrack,
+} from './utils/soundFx';
 import { TopHud } from './components/TopHud';
 import { LockScreenToast } from './components/LockScreenToast';
 import { HqDashboard } from './components/HqDashboard';
@@ -34,24 +41,67 @@ import { ExtractionMap } from './components/ExtractionMap';
 import { TrophyVault } from './components/TrophyVault';
 import { StrikeModal } from './components/StrikeModal';
 import { AddTargetModal } from './components/AddTargetModal';
+import { PaydayDropModal } from './components/PaydayDropModal';
+
+const STORAGE_KEY = 'payday_rush_v2_state';
+
+interface SavedState {
+  stealthMode: StealthMode;
+  strategy: StrategyMode;
+  soundEnabled: boolean;
+  targets: VaultTarget[];
+  missions: SecurityMission[];
+  trophies: TrophyVaultItem[];
+  activity: ActivityLogItem[];
+  level: number;
+  xp: number;
+  streak: number;
+  dailyEnergy: number;
+}
+
+function loadSavedState(): Partial<SavedState> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Partial<SavedState>) : {};
+  } catch {
+    return {};
+  }
+}
 
 export function App() {
+  const saved = loadSavedState();
+
   const [activeTab, setActiveTab] = useState<TabId>('hq');
-  const [stealthMode, setStealthMode] = useState<StealthMode>('game');
-  const [strategy, setStrategy] = useState<StrategyMode>('quick-clear');
+  const [stealthMode, setStealthMode] = useState<StealthMode>(
+    saved.stealthMode ?? 'game'
+  );
+  const [strategy, setStrategy] = useState<StrategyMode>(
+    saved.strategy ?? 'quick-clear'
+  );
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(
+    saved.soundEnabled ?? true
+  );
 
-  const [targets, setTargets] = useState<VaultTarget[]>(INITIAL_TARGETS);
-  const [missions, setMissions] = useState<SecurityMission[]>(INITIAL_MISSIONS);
-  const [trophies, setTrophies] = useState<TrophyVaultItem[]>(INITIAL_TROPHIES);
-  const [activity, setActivity] = useState<ActivityLogItem[]>(INITIAL_ACTIVITY);
+  const [targets, setTargets] = useState<VaultTarget[]>(
+    saved.targets ?? INITIAL_TARGETS
+  );
+  const [missions, setMissions] = useState<SecurityMission[]>(
+    saved.missions ?? INITIAL_MISSIONS
+  );
+  const [trophies, setTrophies] = useState<TrophyVaultItem[]>(
+    saved.trophies ?? INITIAL_TROPHIES
+  );
+  const [activity, setActivity] = useState<ActivityLogItem[]>(
+    saved.activity ?? INITIAL_ACTIVITY
+  );
 
-  const [level, setLevel] = useState(7);
-  const [xp, setXp] = useState(640);
+  const [level, setLevel] = useState(saved.level ?? 7);
+  const [xp, setXp] = useState(saved.xp ?? 640);
   const xpToNext = 1000;
-  const [streak, setStreak] = useState(5);
+  const [streak, setStreak] = useState(saved.streak ?? 5);
 
   const dailyEnergyMax = 80;
-  const [dailyEnergy, setDailyEnergy] = useState(54);
+  const [dailyEnergy, setDailyEnergy] = useState(saved.dailyEnergy ?? 54);
 
   // Visual micro-interaction state
   const [shakingVaultId, setShakingVaultId] = useState<string | null>(null);
@@ -62,6 +112,41 @@ export function App() {
   const [strikeOpen, setStrikeOpen] = useState(false);
   const [strikeVaultId, setStrikeVaultId] = useState<string | null>(null);
   const [addTargetOpen, setAddTargetOpen] = useState(false);
+  const [paydayDropOpen, setPaydayDropOpen] = useState(false);
+
+  // Persist to localStorage
+  useEffect(() => {
+    try {
+      const payload: SavedState = {
+        stealthMode,
+        strategy,
+        soundEnabled,
+        targets,
+        missions,
+        trophies,
+        activity,
+        level,
+        xp,
+        streak,
+        dailyEnergy,
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [
+    stealthMode,
+    strategy,
+    soundEnabled,
+    targets,
+    missions,
+    trophies,
+    activity,
+    level,
+    xp,
+    streak,
+    dailyEnergy,
+  ]);
 
   // Auto-dismiss lock screen notification preview
   useEffect(() => {
@@ -74,8 +159,8 @@ export function App() {
     setXp((prev) => {
       const total = prev + amount;
       if (total >= xpToNext) {
-        setLevel((lvl) => lvl + 1);
-        return total - xpToNext;
+        setLevel((lvl) => lvl + Math.floor(total / xpToNext));
+        return total % xpToNext;
       }
       return total;
     });
@@ -99,7 +184,12 @@ export function App() {
       ? Math.max(80, Math.round(damage))
       : Math.max(30, Math.round(damage / 2));
 
-    // Trigger shake & floating damage number
+    if (isCrack) {
+      playVaultCrack(soundEnabled);
+    } else {
+      playStrikeHit(soundEnabled, isCrit);
+    }
+
     setShakingVaultId(vaultId);
     setTimeout(() => setShakingVaultId(null), 450);
 
@@ -118,7 +208,6 @@ export function App() {
     }
 
     if (isCrack) {
-      // Remove from active targets & add to Trophy Vault
       setTargets((prev) => prev.filter((t) => t.id !== vaultId));
       setMissions((prev) =>
         prev.map((m) =>
@@ -177,6 +266,7 @@ export function App() {
     labelGame: string,
     labelLedger: string
   ) => {
+    playEnergySpend(soundEnabled);
     const nextEnergy = Math.max(0, dailyEnergy - amount);
     setDailyEnergy(nextEnergy);
 
@@ -206,6 +296,7 @@ export function App() {
         return;
       }
     }
+    playStrikeHit(soundEnabled, false);
     setMissions((prev) =>
       prev.map((m) => (m.id === mission.id ? { ...m, disarmed: true } : m))
     );
@@ -224,7 +315,21 @@ export function App() {
     ]);
   };
 
+  const handleLaunchPaydayRush = (energyBoost: number, strikeAmount: number) => {
+    playPaydayDrop(soundEnabled);
+    setDailyEnergy((prev) => Math.min(dailyEnergyMax, prev + energyBoost));
+
+    const primary = sortTargetsByStrategy(targets, strategy)[0];
+    if (primary && strikeAmount > 0) {
+      setActiveTab('hq');
+      setTimeout(() => {
+        handleConfirmStrike(primary.id, strikeAmount);
+      }, 150);
+    }
+  };
+
   const handleResetDemo = () => {
+    localStorage.removeItem(STORAGE_KEY);
     setTargets(INITIAL_TARGETS);
     setMissions(INITIAL_MISSIONS);
     setTrophies(INITIAL_TROPHIES);
@@ -237,15 +342,16 @@ export function App() {
   };
 
   const activeMissionsCount = missions.filter((m) => !m.disarmed).length;
+  const primaryTarget = sortTargetsByStrategy(targets, strategy)[0];
 
   return (
     <div className="min-h-screen bg-[#080B10] flex flex-col items-center justify-center p-0 sm:p-4">
-      {/* Desktop Preview Toolbar (outside phone frame) */}
+      {/* Desktop Preview Toolbar */}
       <div className="hidden sm:flex items-center justify-between w-full max-w-[420px] mb-3 px-1">
         <div className="flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-[#00E5A3] animate-pulse" />
           <span className="text-xs font-medium text-[#8B949E]">
-            Interactive Mobile Prototype
+            Payday Rush v2 • Arcade Mode
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -254,7 +360,7 @@ export function App() {
             className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#161B22] hover:bg-[#1E2631] border border-[#262E3B] text-[11px] font-medium text-[#FFB800] cursor-pointer"
           >
             <BellRing className="w-3 h-3" />
-            <span>Payday Drop</span>
+            <span>Preview Alert</span>
           </button>
           <button
             onClick={handleResetDemo}
@@ -268,13 +374,11 @@ export function App() {
 
       {/* Mobile Device Shell */}
       <div className="relative w-full sm:w-[412px] h-screen sm:h-[844px] bg-[#0D1117] sm:rounded-[38px] sm:border-[6px] sm:border-[#1E2633] sm:shadow-[0_24px_80px_rgba(0,0,0,0.8)] flex flex-col overflow-hidden">
-        {/* Simulated Lock-Screen Notification Toast */}
         <LockScreenToast
           notification={activeToast}
           onDismiss={() => setActiveToast(null)}
         />
 
-        {/* Persistent Top HUD */}
         <TopHud
           level={level}
           xp={xp}
@@ -283,12 +387,14 @@ export function App() {
           dailyEnergy={dailyEnergy}
           dailyEnergyMax={dailyEnergyMax}
           stealthMode={stealthMode}
+          soundEnabled={soundEnabled}
           onToggleStealth={() =>
             setStealthMode((m) => (m === 'game' ? 'ledger' : 'game'))
           }
+          onToggleSound={() => setSoundEnabled((s) => !s)}
+          onOpenPaydayDrop={() => setPaydayDropOpen(true)}
         />
 
-        {/* Scrollable Screen Body */}
         <main className="flex-1 overflow-y-auto no-scrollbar">
           {activeTab === 'hq' && (
             <HqDashboard
@@ -331,7 +437,7 @@ export function App() {
           )}
         </main>
 
-        {/* Bottom Navigation Bar with Central Strike FAB */}
+        {/* Bottom Navigation Bar */}
         <nav className="relative z-30 bg-[#0D1117]/95 backdrop-blur-md border-t border-[#262E3B] px-3 py-2 flex items-center justify-around">
           <button
             onClick={() => setActiveTab('hq')}
@@ -360,7 +466,6 @@ export function App() {
             )}
           </button>
 
-          {/* Central Strike FAB */}
           <button
             onClick={() => handleOpenStrike()}
             className="-mt-7 w-14 h-14 rounded-2xl bg-gradient-to-br from-[#00E5A3] to-[#00B37E] text-[#0D1117] flex items-center justify-center shadow-[0_8px_24px_rgba(0,229,163,0.45)] border-4 border-[#0D1117] hover:brightness-110 active:scale-95 transition-all cursor-pointer"
@@ -390,15 +495,23 @@ export function App() {
           </button>
         </nav>
 
-        {/* Modals */}
         <StrikeModal
           isOpen={strikeOpen}
           targets={targets}
           initialVaultId={strikeVaultId}
           stealthMode={stealthMode}
+          soundEnabled={soundEnabled}
           onClose={() => setStrikeOpen(false)}
           onConfirmStrike={handleConfirmStrike}
           onConfirmEnergySpend={handleConfirmEnergySpend}
+        />
+
+        <PaydayDropModal
+          isOpen={paydayDropOpen}
+          primaryTarget={primaryTarget}
+          stealthMode={stealthMode}
+          onClose={() => setPaydayDropOpen(false)}
+          onLaunchPaydayRush={handleLaunchPaydayRush}
         />
 
         <AddTargetModal

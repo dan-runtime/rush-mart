@@ -20,6 +20,7 @@ import {
   getHeatLevel,
   sortTargetsByStrategy,
 } from '../utils/payoffEngine';
+import { VaultBossVisual } from './VaultBossVisual';
 
 interface HqDashboardProps {
   targets: VaultTarget[];
@@ -88,7 +89,7 @@ export const HqDashboard: React.FC<HqDashboardProps> = ({
         </button>
       </div>
 
-      {/* Primary Target Hero Card */}
+      {/* Primary Target Boss Arena Card */}
       {primary ? (
         <section
           className={`relative overflow-hidden rounded-2xl bg-gradient-to-b from-[#1A212D] to-[#131820] border border-[#2D3748] p-4 shadow-[0_12px_32px_rgba(0,0,0,0.45)] ${
@@ -139,24 +140,39 @@ export const HqDashboard: React.FC<HqDashboardProps> = ({
             })()}
           </div>
 
-          {/* Target Name & Balance */}
-          <div className="flex items-end justify-between gap-3 mb-3">
-            <div>
-              <h2 className="font-display font-bold text-xl text-white tracking-tight">
+          {/* Animated Vault Boss + Target Stats */}
+          <div className="flex items-center gap-3.5 mb-3.5">
+            <button
+              onClick={() => onStrikeTarget(primary)}
+              className="cursor-pointer active:scale-95 transition-transform"
+              title="Tap Boss to Strike"
+            >
+              <VaultBossVisual
+                accentColor={primary.accentColor}
+                hpPct={Math.round((primary.currentHp / primary.maxHp) * 100)}
+                isHit={shakingVaultId === primary.id}
+                isUrgent={primary.dueInHours <= 24}
+                size="lg"
+              />
+            </button>
+
+            <div className="flex-1 min-w-0">
+              <h2 className="font-display font-bold text-xl text-white tracking-tight truncate">
                 {stealthMode === 'game' ? primary.codename : primary.realName}
               </h2>
-              <p className="text-xs text-[#8B949E] mt-0.5">
+              <p className="text-[11px] text-[#8B949E] mt-0.5 truncate">
                 {stealthMode === 'game'
-                  ? `Focus fire: ${strategy === 'quick-clear' ? 'Lowest HP' : 'Highest Heat'}`
-                  : `${primary.codename} • Min due ${formatCurrency(primary.minDue, stealthMode)}`}
+                  ? `Focus: ${strategy === 'quick-clear' ? 'Lowest HP' : 'Highest Heat'}`
+                  : `${primary.codename} • Min ${formatCurrency(primary.minDue, stealthMode)}`}
               </p>
-            </div>
-            <div className="text-right">
-              <div className="font-mono-num font-extrabold text-2xl text-white leading-none">
-                {formatCurrency(primary.currentHp, stealthMode)}
-              </div>
-              <div className="text-[11px] font-mono-num text-[#8B949E] mt-1">
-                / {formatCurrency(primary.maxHp, stealthMode)}
+
+              <div className="mt-2 flex items-baseline gap-1.5">
+                <span className="font-mono-num font-extrabold text-2xl text-white leading-none">
+                  {formatCurrency(primary.currentHp, stealthMode)}
+                </span>
+                <span className="text-[11px] font-mono-num text-[#8B949E]">
+                  / {formatCurrency(primary.maxHp, stealthMode)}
+                </span>
               </div>
             </div>
           </div>

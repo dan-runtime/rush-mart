@@ -1,5 +1,14 @@
 import React from 'react';
-import { Flame, ShieldAlert, Eye, EyeOff, Zap } from 'lucide-react';
+import {
+  Coins,
+  Eye,
+  EyeOff,
+  Flame,
+  ShieldAlert,
+  Volume2,
+  VolumeX,
+  Zap,
+} from 'lucide-react';
 import { StealthMode } from '../types';
 import { formatCurrency } from '../utils/payoffEngine';
 
@@ -11,7 +20,10 @@ interface TopHudProps {
   dailyEnergy: number;
   dailyEnergyMax: number;
   stealthMode: StealthMode;
+  soundEnabled: boolean;
   onToggleStealth: () => void;
+  onToggleSound: () => void;
+  onOpenPaydayDrop: () => void;
 }
 
 export const TopHud: React.FC<TopHudProps> = ({
@@ -22,15 +34,21 @@ export const TopHud: React.FC<TopHudProps> = ({
   dailyEnergy,
   dailyEnergyMax,
   stealthMode,
+  soundEnabled,
   onToggleStealth,
+  onToggleSound,
+  onOpenPaydayDrop,
 }) => {
   const xpPct = Math.min(100, Math.round((xp / xpToNext) * 100));
-  const energyPct = Math.max(0, Math.min(100, Math.round((dailyEnergy / dailyEnergyMax) * 100)));
+  const energyPct = Math.max(
+    0,
+    Math.min(100, Math.round((dailyEnergy / dailyEnergyMax) * 100))
+  );
   const isLowEnergy = energyPct <= 20;
 
   return (
     <header className="sticky top-0 z-30 bg-[#0D1117]/95 backdrop-blur-md border-b border-[#262E3B] px-4 pt-3 pb-3">
-      {/* Row 1: Brand / Level + Streak + Mask Toggle */}
+      {/* Row 1: Brand / Level + Streak + Controls */}
       <div className="flex items-center justify-between gap-2 mb-2.5">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#00E5A3] to-[#00996B] flex items-center justify-center shadow-[0_0_16px_rgba(0,229,163,0.3)]">
@@ -48,9 +66,8 @@ export const TopHud: React.FC<TopHudProps> = ({
                 {streak}x
               </span>
             </div>
-            {/* Mini XP bar */}
             <div className="flex items-center gap-1.5 mt-0.5">
-              <div className="w-24 h-1.5 bg-[#1C2330] rounded-full overflow-hidden">
+              <div className="w-20 h-1.5 bg-[#1C2330] rounded-full overflow-hidden">
                 <div
                   className="h-full bg-[#FFB800] rounded-full transition-all duration-500"
                   style={{ width: `${xpPct}%` }}
@@ -63,28 +80,51 @@ export const TopHud: React.FC<TopHudProps> = ({
           </div>
         </div>
 
-        {/* Stealth Mask Toggle */}
-        <button
-          onClick={onToggleStealth}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer active:scale-95 ${
-            stealthMode === 'game'
-              ? 'bg-[#161B22] border-[#262E3B] text-[#00E5A3] hover:border-[#00E5A3]/50'
-              : 'bg-[#FFB800]/15 border-[#FFB800]/40 text-[#FFB800]'
-          }`}
-          title="Toggle between coworker-proof Game Mode and private Ledger Mode"
-        >
-          {stealthMode === 'game' ? (
-            <>
-              <EyeOff className="w-3.5 h-3.5" />
-              <span>Game</span>
-            </>
-          ) : (
-            <>
-              <Eye className="w-3.5 h-3.5" />
-              <span>Ledger</span>
-            </>
-          )}
-        </button>
+        {/* Right Controls: The Drop + Sound + Mask */}
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={onOpenPaydayDrop}
+            className="flex items-center gap-1 px-2 py-1.5 rounded-xl bg-[#FFB800]/15 hover:bg-[#FFB800]/25 border border-[#FFB800]/40 text-[#FFB800] text-[11px] font-bold active:scale-95 transition-all cursor-pointer"
+            title="Launch Payday Drop"
+          >
+            <Coins className="w-3.5 h-3.5" />
+            <span>Drop</span>
+          </button>
+
+          <button
+            onClick={onToggleSound}
+            className="w-8 h-8 rounded-xl bg-[#161B22] border border-[#262E3B] flex items-center justify-center text-[#8B949E] hover:text-white active:scale-95 transition-all cursor-pointer"
+            title={soundEnabled ? 'Mute Arcade SFX' : 'Enable Arcade SFX'}
+          >
+            {soundEnabled ? (
+              <Volume2 className="w-3.5 h-3.5 text-[#00E5A3]" />
+            ) : (
+              <VolumeX className="w-3.5 h-3.5" />
+            )}
+          </button>
+
+          <button
+            onClick={onToggleStealth}
+            className={`flex items-center gap-1 px-2 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer active:scale-95 ${
+              stealthMode === 'game'
+                ? 'bg-[#161B22] border-[#262E3B] text-[#00E5A3] hover:border-[#00E5A3]/50'
+                : 'bg-[#FFB800]/15 border-[#FFB800]/40 text-[#FFB800]'
+            }`}
+            title="Toggle Game Mode vs Ledger Mode"
+          >
+            {stealthMode === 'game' ? (
+              <>
+                <EyeOff className="w-3.5 h-3.5" />
+                <span>Game</span>
+              </>
+            ) : (
+              <>
+                <Eye className="w-3.5 h-3.5" />
+                <span>Ledger</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Row 2: Crew Energy Bar (Daily Budget) */}
@@ -103,7 +143,8 @@ export const TopHud: React.FC<TopHudProps> = ({
               isLowEnergy ? 'text-[#FF4D6D]' : 'text-[#00E5A3]'
             }`}
           >
-            {formatCurrency(dailyEnergy, stealthMode)} / {formatCurrency(dailyEnergyMax, stealthMode)} ({energyPct}%)
+            {formatCurrency(dailyEnergy, stealthMode)} /{' '}
+            {formatCurrency(dailyEnergyMax, stealthMode)} ({energyPct}%)
           </span>
         </div>
         <div className="w-full h-2 bg-[#0D1117] rounded-full overflow-hidden p-[1px]">

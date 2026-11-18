@@ -89,7 +89,7 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
                 </div>
 
                 {mission.disarmed ? (
-                  <span className="text-[11px] font-mono-num font-bold text-[#00E5A3] px-2.5 py-1 rounded-lg bg-[#00E5A3]/10">
+                  <span className="text-[11px] font-mono-num font-bold text-[#00E5A3] px-2.5 py-1 rounded-lg bg-[#00E5A3]/15 border border-[#00E5A3]/35">
                     DISARMED
                   </span>
                 ) : (

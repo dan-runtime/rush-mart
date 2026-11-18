@@ -102,10 +102,10 @@ export const ExtractionMap: React.FC<ExtractionMapProps> = ({
         {/* Comparison Pill */}
         <div className="mt-3 pt-3 border-t border-[#262E3B] flex items-center justify-between text-[11px]">
           <span className="text-[#8B949E]">
-            {altStrategy === 'heat-sweep' ? 'Heat Sweep' : 'Quick Clear'} comparison:
+            {altStrategy === 'heat-sweep' ? 'Heat Sweep' : 'Quick Clear'} alt:
           </span>
           <span className="font-mono-num text-[#C9D1D9]">
-            {altSim.extractionDateLabel} ({formatCurrency(altSim.totalInterestPaid, stealthMode)} heat)
+            {altSim.extractionDateLabel} ({formatCurrency(altSim.totalInterestPaid, stealthMode)} total heat)
           </span>
         </div>
       </div>

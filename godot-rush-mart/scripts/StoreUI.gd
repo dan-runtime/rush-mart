@@ -2,18 +2,9 @@ extends Control
 
 const S := preload("res://scripts/MartStyle.gd")
 const Art := preload("res://scripts/MartArt.gd")
-const CREAM := Color("#fff2dc")
-const HONEY := Color("#ffcf88")
-const MINT := Color("#a5ebcd")
-const ROSE := Color("#ffb8a7")
-const GLASS := Color("#362839e8")
-const TILE := Color("#4c3749")
-const DEEP := Color("#312535")
-const EDGE := Color("#856573")
-const V1 := "res://assets/"
 const V2 := "res://assets_v2/"
-const HEADERS := ["Decor & facilities", "The shift crew", "Product R&D", "Manager's clipboard"]
-const KICKERS := ["01   /   MAKE ROOM TO GROW", "02   /   THE PEOPLE ON SHIFT", "03   /   TEST KITCHEN", "04   /   PRIVATE STORE TABS"]
+const HEADERS := ["Decor & facilities", "The shift crew", "Product R&D", "Manager’s Clipboard", "Theme Switcher"]
+const KICKERS := ["01   /   MAKE ROOM TO GROW", "02   /   THE PEOPLE ON SHIFT", "03   /   TEST KITCHEN", "04   /   PRIVATE STORE TABS", "LOOK & FEEL   /   COLLECTION"]
 
 var game: Node
 var top: Control
@@ -21,7 +12,16 @@ var dock: Control
 var room_buttons: Array[Button] = []
 var lock_icons: Array[Control] = []
 var rank: Label
-var ratings: Array[Label] = []
+var surface: Color
+var ink: Color
+var edge: Color
+var mint: Color
+var gold: Color
+var coral: Color
+var tile: Color
+var deep: Color
+var muted: Color
+var interactions: Array[Button] = []
 var money: Label
 var mute: Button
 var fever: Label
@@ -41,68 +41,133 @@ var page := -1
 var refresh_pending := false
 var checks: Array[Dictionary] = []
 
+func box(fill: Color, radius := 24, border := Color.TRANSPARENT) -> StyleBoxFlat:
+	return S.box(fill, radius, edge if border.a == 0 else border)
+
+func panel(parent: Node, rect: Rect2, fill: Color, radius := 24) -> Panel:
+	var card := S.panel(parent, rect, fill, radius)
+	var style := box(fill, radius)
+	style.shadow_color = Color(ink, 0.15)
+	style.shadow_size = 8
+	style.shadow_offset = Vector2(0, 5)
+	card.add_theme_stylebox_override("panel", style)
+	return card
+
+func button(parent: Node, text: String, rect: Rect2, fill: Color, action: Callable, font := 28) -> Button:
+	var result := S.button(parent, text, rect, fill, action, font)
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var shade := fill
+		if state == "hover": shade = fill.lightened(0.13)
+		if state == "pressed": shade = fill.darkened(0.09)
+		if state == "disabled": shade = surface.lerp(edge, 0.22)
+		result.add_theme_stylebox_override(state, box(shade, 25))
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+		result.add_theme_color_override(state, ink)
+	result.add_theme_color_override("font_disabled_color", muted)
+	var focus := box(Color.TRANSPARENT, 25, ink)
+	focus.set_border_width_all(4)
+	result.add_theme_stylebox_override("focus", focus)
+	return result
+
 func setup(host: Node) -> void:
 	game = host
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	get_viewport().size_changed.connect(layout)
+	apply_theme()
+
+func apply_theme() -> void:
+	var was_theme_picker := page == 4
+	close_page()
+	for layer in [top, dock, toast_card]:
+		if is_instance_valid(layer):
+			remove_child(layer)
+			layer.queue_free()
+	toast_card = null
+	room_buttons.clear()
+	lock_icons.clear()
+	interactions.clear()
+	surface = game.theme_pack.color("surface")
+	ink = game.theme_pack.color("ink")
+	edge = game.theme_pack.color("border")
+	mint = surface.lerp(game.theme_pack.color("accent_mint"), 0.24)
+	gold = surface.lerp(game.theme_pack.color("accent_gold"), 0.38)
+	coral = surface.lerp(game.theme_pack.color("accent_coral"), 0.24)
+	tile = surface.lerp(edge, 0.25)
+	deep = surface.lerp(edge, 0.44)
+	muted = ink.lerp(edge, 0.23)
+	var skin := Theme.new()
+	skin.set_color("font_color", "LineEdit", ink)
+	skin.set_color("font_placeholder_color", "LineEdit", muted)
+	skin.set_color("caret_color", "LineEdit", ink)
+	theme = skin
 	top = Control.new()
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(top)
-	var summary := S.panel(top, Rect2(12, 14, 1016, 128), GLASS, 32)
-	S.label(summary, "RUSH MART 24/7", Rect2(26, 6, 256, 38), 23, HONEY)
-	rank = S.label(summary, "", Rect2(26, 39, 240, 65), 42, CREAM)
-	var divider := ColorRect.new()
-	divider.color = Color("#b58e8160")
-	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	S.place(summary, divider, Rect2(270, 22, 2, 82))
-	for i in 3:
-		var x := 283 + 127 * i
-		var pillar := S.label(summary, ["FACILITY", "SERVICE", "PRODUCT"][i], Rect2(x, 14, 119, 37), 22, MINT)
-		pillar.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var score := S.label(summary, "", Rect2(x, 52, 119, 57), 34, CREAM)
-		score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		ratings.append(score)
-	S.icon(summary, Art.texture(V1 + "ui/coin_icon.png"), Rect2(677, 41, 47, 47))
-	S.label(summary, "TILL", Rect2(733, 13, 150, 32), 20, HONEY)
-	money = S.label(summary, "", Rect2(732, 44, 160, 55), 33, HONEY)
-	mute = S.button(summary, "", Rect2(887, 27, 111, 71), TILE, game.toggle_sound, 22)
+	var summary := panel(top, Rect2(12, 0, 1016, 106), surface, 36)
+	S.label(summary, "RUSH MART 24/7", Rect2(27, 9, 324, 46), 34, ink)
+	rank = S.label(summary, "", Rect2(28, 51, 300, 40), 24, muted)
+	var wallet := panel(summary, Rect2(354, 13, 253, 80), gold, 32)
+	S.icon(wallet, game.theme_pack.texture("ui/coin_icon.png"), Rect2(16, 16, 48, 48))
+	money = S.label(wallet, "", Rect2(77, 0, 164, 80), 34, ink)
+	mute = button(summary, "", Rect2(622, 10, 175, 86), tile, game.toggle_sound, 29)
+	interactions.append(mute)
+	interactions.append(button(summary, "Theme", Rect2(811, 10, 188, 86), mint, open_page.bind(4), 32))
 	for i in 4:
-		var b := S.button(top, game.ROOM_NAMES[i], Rect2(12 + 256 * i, 153, 248, 75), GLASS, game.visit.bind(i), 28)
+		var b := button(top, game.ROOM_NAMES[i], Rect2(12 + 256 * i, 120, 248, 85), surface, game.visit.bind(i), 32)
 		room_buttons.append(b)
+		interactions.append(b)
 		var lock := Control.new()
 		lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		S.place(b, lock, Rect2(197, 26, 25, 25))
+		S.place(b, lock, Rect2(199, 29, 27, 27))
 		lock.draw.connect(func():
-			lock.draw_arc(Vector2(12, 8), 6, PI, TAU, 12, HONEY, 3, true)
-			lock.draw_style_box(S.box(HONEY, 4, HONEY), Rect2(3, 8, 18, 15))
-			lock.draw_circle(Vector2(12, 15), 2, DEEP)
+			lock.draw_arc(Vector2(12, 8), 6, PI, TAU, 12, ink, 3, true)
+			lock.draw_style_box(box(gold, 4, ink), Rect2(3, 8, 18, 15))
+			lock.draw_circle(Vector2(12, 15), 2, ink)
 		)
 		lock_icons.append(lock)
-	var fever_back := S.panel(top, Rect2(258, 243, 524, 54), Color("#65364af0"), 22)
-	fever = S.label(fever_back, "", Rect2(0, 0, 524, 54), 25, HONEY)
+	var fever_back := panel(top, Rect2(249, 221, 542, 54), coral, 22)
+	fever = S.label(fever_back, "", Rect2(0, 0, 542, 54), 26, ink)
 	fever.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dock = Control.new()
 	dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dock)
-	var art := [V2 + "props/potted_plant.png", V1 + "characters/manager.png", V2 + "merge_tokens/token_crate.png", V1 + "ui/clipboard_icon.png"]
+	var art := ["props/planter_front.png", "characters/manager.png", "ui/token_crate.png", "ui/clipboard_icon.png"]
 	for i in 4:
-		var b := S.button(dock, "", Rect2(130 + 200 * i, 54, 178, 140), GLASS, open_page.bind(i), 25)
+		var b := button(dock, "", Rect2(99 + 214 * i, 0, 200, 140), surface, open_page.bind(i))
+		interactions.append(b)
 		b.tooltip_text = HEADERS[i]
-		var icon_rect := Rect2(54, 15, 70, 69)
-		S.icon(b, Art.thumbnail(art[i]), icon_rect)
-		var title := S.label(b, ["Decor", "Staff", "R&D", "Clipboard"][i], Rect2(6, 91, 166, 40), 26, CREAM)
+		S.icon(b, game.theme_pack.texture(art[i]), Rect2(57, 12, 86, 71))
+		var title := S.label(b, ["Decor", "Staff", "R&D", "Clipboard"][i], Rect2(0, 85, 200, 49), 30, ink)
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var hint_back := S.panel(dock, Rect2(126, 0, 788, 52), Color("#402e41e8"), 22)
-	tip = S.label(hint_back, "", Rect2(8, 0, 772, 52), 24, CREAM)
+	# A short room-specific cue, with no persistent bottom panel.
+	var hint_back := panel(dock, Rect2(126, -66, 788, 48), surface, 22)
+	tip = S.label(hint_back, "", Rect2(8, 0, 772, 48), 25, ink)
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	get_viewport().size_changed.connect(layout)
+	hint_back.modulate.a = 0
 	layout()
+	update_live()
+	if was_theme_picker: open_page(4)
+
+func blocks_world(at: Vector2) -> bool:
+	if is_overlay_open(): return true
+	for control in interactions:
+		if control.is_visible_in_tree() and control.get_global_rect().has_point(at): return true
+	return false
 
 func layout() -> void:
 	var viewport := get_viewport_rect().size
 	var left := (viewport.x - 1040) * 0.5
-	top.position = Vector2(left, 15)
-	dock.position = Vector2(left, viewport.y - 221)
+	var safe_top := 0.0
+	var safe_bottom := 0.0
+	if OS.has_feature("mobile"):
+		var safe := DisplayServer.get_display_safe_area()
+		var window_size := Vector2(get_window().size)
+		var ratio := viewport.y / maxf(window_size.y, 1.0)
+		safe_top = maxf(0.0, safe.position.y) * ratio
+		safe_bottom = maxf(0.0, window_size.y - safe.end.y) * ratio
+	top.position = Vector2(left, 24 + safe_top)
+	dock.position = Vector2(left, viewport.y - 165 - safe_bottom)
 	if is_instance_valid(pane):
 		pane.position = Vector2(left, (viewport.y - pane.size.y) * 0.5)
 	if is_instance_valid(sub_card):
@@ -112,20 +177,25 @@ func layout() -> void:
 
 func update_live() -> void:
 	if not is_instance_valid(money): return
-	var p: Vector3i = game.pillars()
-	for i in 3: ratings[i].text = "%02d" % p[i]
-	rank.text = game.rank_name()
+	rank.text = "SHOP RANK   /   " + game.rank_name()
 	money.text = digits(game.data.coins)
 	mute.text = "Sound" if game.data.sound_enabled else "Muted"
 	mute.tooltip_text = "Toggle sound"
 	fever.get_parent().visible = game.fever > 0
-	fever.text = "RUSH HOUR  /  2× CHECKOUT  /  %ds" % ceili(game.fever)
+	fever.text = "Rush Hour Fever   /   2× checkout   /   %ds" % ceili(game.fever)
 	for i in room_buttons.size():
 		var active: bool = game.current_room == i
 		var locked: bool = not game.room_open(i)
 		lock_icons[i].visible = locked
-		room_buttons[i].add_theme_stylebox_override("normal", S.box(Color("#2c5a54ea") if active else GLASS, 30, MINT if active else EDGE))
-		room_buttons[i].add_theme_color_override("font_color", MINT if active else (Color("#e0cbd1") if locked else CREAM))
+		var fill := mint if active else (tile if locked else surface)
+		var b := room_buttons[i]
+		b.toggle_mode = true
+		b.set_pressed_no_signal(active)
+		var modes := {"normal": fill, "hover": fill.lightened(0.12), "pressed": fill.darkened(0.08)}
+		for mode: String in modes:
+			var style := box(modes[mode], 30)
+			if locked: style.content_margin_right = 43
+			b.add_theme_stylebox_override(mode, style)
 	for check in checks:
 		if is_instance_valid(check.button): check.button.disabled = check.test.call()
 
@@ -134,13 +204,13 @@ func show_room_tip(index: int) -> void:
 	var back: Panel = tip.get_parent()
 	back.modulate.a = 1
 	tip.text = [
-		"Drag to explore  ·  Tap the sleeping cat",
-		"Drag to explore  ·  Tap coin bubbles and low shelves",
+		"Pinch to explore  ·  Find the tabby after adding the bench",
+		"Tap coin bubbles to scan  ·  Tap low shelves to refill",
 		"Seated guests leave tips as they eat",
-		"Tap a delivery to collect coins and a crate"
+		"Tap a golden crate to collect a free R&D token"
 	][index]
 	tip_tween = create_tween()
-	tip_tween.tween_interval(7.0)
+	tip_tween.tween_interval(5.0)
 	tip_tween.tween_property(back, "modulate:a", 0.0, 0.5)
 
 func digits(n: int) -> String:
@@ -165,7 +235,7 @@ func dismiss() -> bool:
 
 func shade(alpha: float, callback: Callable) -> ColorRect:
 	var dim := ColorRect.new()
-	dim.color = Color(0.13, 0.08, 0.14, alpha)
+	dim.color = Color(ink, alpha)
 	add_child(dim)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.gui_input.connect(func(event):
@@ -180,16 +250,16 @@ func open_page(index: int, note := "") -> void:
 	page = index
 	game.merge_selection = -1
 	curtain = shade(0.50, close_page)
-	pane = S.panel(curtain, Rect2(0, 0, 1040, 1328), Color("#372939fc"), 40)
+	pane = panel(curtain, Rect2(0, 0, 1040, 1328), surface, 40)
 	pane.mouse_filter = Control.MOUSE_FILTER_STOP
-	S.label(pane, KICKERS[index], Rect2(41, 18, 759, 50), 25, MINT)
-	S.label(pane, HEADERS[index], Rect2(40, 67, 759, 84), 55, CREAM)
-	S.button(pane, "Close", Rect2(847, 49, 158, 81), TILE, close_page, 27)
+	S.label(pane, KICKERS[index], Rect2(41, 18, 759, 50), 25, muted)
+	S.label(pane, HEADERS[index], Rect2(40, 67, 759, 84), 55, ink)
+	button(pane, "Close", Rect2(847, 49, 158, 81), tile, close_page, 27)
 	scroll = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var from_y := 167
 	if not note.is_empty():
-		S.label(pane, note, Rect2(42, 142, 932, 64), 31, HONEY)
+		S.label(pane, note, Rect2(42, 142, 932, 64), 31, ink)
 		from_y = 215
 	S.place(pane, scroll, Rect2(34, from_y, 972, 1291 - from_y))
 	list = VBoxContainer.new()
@@ -227,19 +297,20 @@ func rebuild() -> void:
 		1: staff_page()
 		2: research_page()
 		3: clipboard_page()
+		4: theme_page()
 	update_live()
 	scroll.set_deferred("scroll_vertical", y)
 
 func row(height: int) -> Panel:
 	var item := Panel.new()
-	item.add_theme_stylebox_override("panel", S.box(TILE, 21, Color("#775766")))
+	item.add_theme_stylebox_override("panel", box(tile, 21, edge))
 	item.custom_minimum_size.y = height
 	item.mouse_filter = Control.MOUSE_FILTER_PASS
 	list.add_child(item)
 	return item
 
 func description(card: Node, body: String, y: int, width := 915, height := 56, font := 27) -> Label:
-	var label := S.label(card, body, Rect2(22, y, width, height), font, Color("#e2c9ce"))
+	var label := S.label(card, body, Rect2(22, y, width, height), font, muted)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return label
 
@@ -248,9 +319,9 @@ func decor_page() -> void:
 		var entry: Array = game.DECOR[i]
 		var card := row(128)
 		var block: String = game.decor_block(i)
-		S.label(card, entry[0], Rect2(22, 6, 668, 54), 33, CREAM)
-		description(card, block if block != "" else entry[2], 58, 680)
-		var buy := S.button(card, "Owned" if game.data.decor[i] else "%s C" % digits(entry[1]), Rect2(721, 24, 205, 81), MINT, game.buy_decor.bind(i), 28)
+		S.label(card, entry[0], Rect2(22, 6, 668, 54), 33, ink)
+		description(card, block if block != "" else game.ROOM_NAMES[entry[3]] + "  ·  " + entry[2], 58, 680)
+		var buy := button(card, "Owned" if game.data.decor[i] else "%s C" % digits(entry[1]), Rect2(721, 24, 205, 81), mint, game.buy_decor.bind(i), 28)
 		checks.append({"button": buy, "test": func(): return game.decor_block(i) != "" or game.data.coins < entry[1]})
 
 func staff_page() -> void:
@@ -259,43 +330,43 @@ func staff_page() -> void:
 		var card := row(163)
 		var level: int = game.data.staff[i]
 		var cost: int = game.staff_cost(i)
-		S.label(card, entry[0], Rect2(22, 6, 668, 55), 35, CREAM)
+		S.label(card, entry[0], Rect2(22, 6, 668, 55), 35, ink)
 		var status := "%s  /  %s" % [game.ROOM_NAMES[entry[3]], ("Not hired" if level == 0 else "Level %d of 3" % level)]
 		if not game.room_open(entry[3]): status = "Unlock %s first" % game.ROOM_NAMES[entry[3]]
-		S.label(card, status, Rect2(24, 59, 680, 43), 24, MINT)
+		S.label(card, status, Rect2(24, 59, 680, 43), 24, ink)
 		description(card, entry[2], 102, 685, 54, 24)
 		var caption := "Max level" if level == 3 else "%s  %s C" % ["Hire" if level == 0 else "Train", digits(cost)]
-		var buy := S.button(card, caption, Rect2(703, 35, 225, 93), MINT, game.buy_staff.bind(i), 26)
+		var buy := button(card, caption, Rect2(703, 35, 225, 93), mint, game.buy_staff.bind(i), 26)
 		checks.append({"button": buy, "test": func(): return not game.room_open(entry[3]) or level == 3 or game.data.coins < cost})
 
 func research_page() -> void:
 	var tools := row(143)
-	var crate := S.button(tools, "", Rect2(20, 14, 113, 112), DEEP, game.open_crate)
-	S.icon(crate, Art.texture(V2 + "merge_tokens/token_crate.png"), Rect2(4, 4, 105, 105))
+	var crate := button(tools, "", Rect2(20, 14, 113, 112), deep, game.open_crate)
+	S.icon(crate, game.theme_pack.texture("ui/token_crate.png"), Rect2(4, 4, 105, 105))
 	crate.tooltip_text = "Open crate"
-	S.label(tools, "Crate generator", Rect2(155, 12, 510, 49), 34, CREAM)
+	S.label(tools, "Crate generator", Rect2(155, 12, 510, 49), 34, ink)
 	var hint := "%d free  /  15 C after" % game.data.crates if game.data.crates > 0 else "15 C per crate"
 	if not game.data.board.has(""): hint = "Board full  /  merge a matching pair"
-	S.label(tools, "Open a crate, then tap two matching ingredients.", Rect2(155, 72, 767, 52), 26, Color("#e2c9ce"))
-	var open := S.button(tools, hint if game.data.board.has("") else "Board full", Rect2(635, 14, 291, 55), MINT, game.open_crate, 23)
+	S.label(tools, "Open a crate, then tap two matching ingredients.", Rect2(155, 72, 767, 52), 26, muted)
+	var open := button(tools, hint if game.data.board.has("") else "Board full", Rect2(635, 14, 291, 55), mint, game.open_crate, 23)
 	for button in [crate, open]:
 		checks.append({"button": button, "test": func(): return not game.data.board.has("") or game.data.crates == 0 and game.data.coins < 15})
 	var grid := row(543)
 	for i in 12:
 		var key: String = game.data.board[i]
 		var pos := Vector2(19 + (i % 4) * 231, 14 + floori(i / 4.0) * 175)
-		var b := S.button(grid, "", Rect2(pos, Vector2(220, 164)), Color("#305b53") if i == game.merge_selection else DEEP, game.pick_ingredient.bind(i))
+		var b := button(grid, "", Rect2(pos, Vector2(220, 164)), mint if i == game.merge_selection else deep, game.pick_ingredient.bind(i))
 		b.disabled = key.is_empty()
 		if key.is_empty():
-			var empty := S.label(b, "·", Rect2(0, 0, 220, 164), 54, Color("#8b6375"))
+			var empty := S.label(b, "·", Rect2(0, 0, 220, 164), 54, muted)
 			empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		else:
 			S.icon(b, Art.texture(V2 + "merge_tokens/token_" + key + ".png"), Rect2(53, 3, 114, 114))
-			var title := S.label(b, key.capitalize(), Rect2(0, 115, 220, 43), 24, CREAM)
+			var title := S.label(b, key.capitalize(), Rect2(0, 115, 220, 43), 24, ink)
 			title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			b.tooltip_text = "Tap a second %s to merge" % key
 	var book := row(315)
-	S.label(book, "RECIPE BOOK  /  %d OF 4" % game.data.recipes.size(), Rect2(22, 7, 896, 55), 28, MINT)
+	S.label(book, "RECIPE BOOK  /  %d OF 4" % game.data.recipes.size(), Rect2(22, 7, 896, 55), 28, ink)
 	for i in game.RECIPE_BOOK.size():
 		var recipe: Array = game.RECIPE_BOOK[i]
 		var parts: Array[String] = []
@@ -303,23 +374,23 @@ func research_page() -> void:
 			parts.append(("✓ " if int(game.data.parts.get(part, 0)) > 0 else "") + part.capitalize())
 		var suffix := "Discovered" if recipe[0] in game.data.recipes else " + ".join(parts)
 		var left := Rect2(22, 61 + 59 * i, 383, 53)
-		S.label(book, recipe[0], left, 29, CREAM)
-		var line_label := S.label(book, suffix, Rect2(404, left.position.y, 518, 53), 27, HONEY)
+		S.label(book, recipe[0], left, 29, ink)
+		var line_label := S.label(book, suffix, Rect2(404, left.position.y, 518, 53), 27, ink)
 		line_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 func clipboard_page() -> void:
 	var actions := row(110)
-	S.button(actions, "+ Add Tab", Rect2(17, 15, 297, 79), MINT, add_tab, 29)
-	S.button(actions, "Preview lock-screen alert", Rect2(330, 15, 596, 79), DEEP, preview_next, 27)
+	button(actions, "+ Add Tab", Rect2(17, 15, 297, 79), mint, add_tab, 29)
+	button(actions, "Preview lock-screen alert", Rect2(330, 15, 596, 79), deep, preview_next, 27)
 	var ordered: Array = game.data.expenses.duplicate()
 	ordered.sort_custom(func(a, b): return a.day < b.day)
 	for tab: Dictionary in ordered:
 		var card := row(111)
-		var name_button := S.button(card, tab.title, Rect2(13, 7, 682, 56), TILE, detail.bind(tab), 29)
+		var name_button := button(card, tab.title, Rect2(13, 7, 682, 56), tile, detail.bind(tab), 29)
 		name_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		name_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		S.label(card, schedule(tab), Rect2(28, 61, 676, 43), 25, HONEY)
-		var settle_button := S.button(card, "Settled" if tab.settled else "SETTLE", Rect2(720, 16, 205, 79), HONEY, game.settle.bind(tab), 26)
+		S.label(card, schedule(tab), Rect2(28, 61, 676, 43), 25, ink)
+		var settle_button := button(card, "Settled" if tab.settled else "SETTLE", Rect2(720, 16, 205, 79), gold, game.settle.bind(tab), 26)
 		settle_button.disabled = tab.settled
 
 func schedule(tab: Dictionary) -> String:
@@ -328,10 +399,10 @@ func schedule(tab: Dictionary) -> String:
 func dialog(title: String, height: int) -> Panel:
 	close_sub()
 	sub = shade(0.66, close_sub)
-	sub_card = S.panel(sub, Rect2(0, 0, 952, height), Color("#473247"), 38)
+	sub_card = panel(sub, Rect2(0, 0, 952, height), surface, 38)
 	sub_card.mouse_filter = Control.MOUSE_FILTER_STOP
-	S.label(sub_card, title, Rect2(35, 17, 693, 77), 38, CREAM)
-	S.button(sub_card, "Close", Rect2(779, 24, 138, 68), DEEP, close_sub, 26)
+	S.label(sub_card, title, Rect2(35, 17, 693, 77), 38, ink)
+	button(sub_card, "Close", Rect2(779, 24, 138, 68), deep, close_sub, 26)
 	layout()
 	return sub_card
 
@@ -344,10 +415,10 @@ func close_sub() -> void:
 
 func detail(tab: Dictionary) -> void:
 	var card := dialog("Store tab", 571)
-	S.label(card, tab.title, Rect2(34, 111, 885, 65), 40, CREAM)
-	S.label(card, schedule(tab), Rect2(36, 177, 880, 58), 31, HONEY)
+	S.label(card, tab.title, Rect2(34, 111, 885, 65), 40, ink)
+	S.label(card, schedule(tab), Rect2(36, 177, 880, 58), 31, ink)
 	var hidden := description(card, "Manager note concealed", 244, 867, 90, 29)
-	var hold := S.button(card, "Hold to peek", Rect2(34, 345, 883, 79), DEEP, Callable(), 28)
+	var hold := button(card, "Hold to peek", Rect2(34, 345, 883, 79), deep, Callable(), 28)
 	var reveal := func(): hidden.text = tab.note if not tab.note.is_empty() else "No private note."
 	var conceal := func(): hidden.text = "Manager note concealed"
 	hold.button_down.connect(reveal)
@@ -359,8 +430,8 @@ func detail(tab: Dictionary) -> void:
 	card.tree_exiting.connect(func():
 		if win.focus_exited.is_connected(conceal): win.focus_exited.disconnect(conceal)
 	)
-	S.button(card, "Preview alert", Rect2(34, 449, 430, 85), TILE, preview.bind(tab), 29)
-	var b := S.button(card, "Settled" if tab.settled else "SETTLE", Rect2(482, 449, 435, 85), HONEY, func():
+	button(card, "Preview alert", Rect2(34, 449, 430, 85), tile, preview.bind(tab), 29)
+	var b := button(card, "Settled" if tab.settled else "SETTLE", Rect2(482, 449, 435, 85), gold, func():
 		close_sub()
 		game.settle(tab)
 	, 29)
@@ -371,7 +442,7 @@ func field(card: Panel, prompt: String, y: int, limit: int) -> LineEdit:
 	f.placeholder_text = prompt
 	f.max_length = limit
 	f.add_theme_font_size_override("font_size", 31)
-	f.add_theme_stylebox_override("normal", S.box(DEEP, 16))
+	f.add_theme_stylebox_override("normal", box(deep, 16))
 	S.place(card, f, Rect2(34, y, 883, 79))
 	return f
 
@@ -384,8 +455,8 @@ func add_tab() -> void:
 	amount.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 	day.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 	note.secret = true
-	var error := S.label(card, "", Rect2(35, 490, 878, 67), 26, ROSE)
-	S.button(card, "Save tab", Rect2(34, 578, 883, 88), MINT, func():
+	var error := S.label(card, "", Rect2(35, 490, 878, 67), 26, ink)
+	button(card, "Save tab", Rect2(34, 578, 883, 88), mint, func():
 		var name_text := tab_name.text.strip_edges()
 		if name_text.is_empty() or not amount.text.is_valid_int() or amount.text.to_int() < 1 or not day.text.is_valid_int() or day.text.to_int() not in range(1, 32):
 			error.text = "Enter a name, a positive amount and a day from 1 to 31."
@@ -403,30 +474,53 @@ func preview_next() -> void:
 
 func preview(tab: Dictionary) -> void:
 	var card := dialog("Lock-screen preview", 679)
-	var sample := S.panel(card, Rect2(64, 117, 824, 488), Color("#3f5366"), 57)
-	var clock := S.label(sample, "11:47", Rect2(0, 55, 824, 132), 110, CREAM)
+	var sample := panel(card, Rect2(64, 117, 824, 488), mint, 57)
+	var clock := S.label(sample, "11:47", Rect2(0, 55, 824, 132), 110, ink)
 	clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var notice_day: int = tab.notice if tab.notice != tab.day else tab.day
-	var sample_date := S.label(sample, "DECEMBER %02d" % notice_day, Rect2(0, 176, 824, 57), 34, MINT)
+	var sample_date := S.label(sample, "DECEMBER %02d" % notice_day, Rect2(0, 176, 824, 57), 34, ink)
 	sample_date.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var notification := S.panel(sample, Rect2(34, 276, 754, 166), Color("#2d354bf1"), 32)
-	S.icon(notification, Art.texture(V1 + "ui/clipboard_icon.png"), Rect2(24, 48, 66, 66))
-	S.label(notification, "RUSH MART 24/7  ·  STORE REMINDER", Rect2(107, 12, 618, 46), 22, MINT)
-	S.label(notification, tab.title, Rect2(107, 56, 618, 52), 32, CREAM)
-	S.label(notification, "%s C  ·  Due Dec %d" % [digits(tab.amount), tab.day], Rect2(107, 108, 618, 47), 27, HONEY)
-	S.label(card, "Preview only  ·  Private notes never appear here", Rect2(76, 615, 798, 48), 23, CREAM)
+	var notification := panel(sample, Rect2(34, 276, 754, 166), surface, 32)
+	S.icon(notification, game.theme_pack.texture("ui/clipboard_icon.png"), Rect2(24, 48, 66, 66))
+	S.label(notification, "RUSH MART 24/7  ·  STORE REMINDER", Rect2(107, 12, 618, 46), 22, ink)
+	S.label(notification, tab.title, Rect2(107, 56, 618, 52), 32, ink)
+	S.label(notification, "%s C  ·  Due Dec %d" % [digits(tab.amount), tab.day], Rect2(107, 108, 618, 47), 27, ink)
+	S.label(card, "Preview only  ·  Private notes never appear here", Rect2(76, 615, 798, 48), 23, ink)
 
 func toast(title: String, body: String) -> void:
 	if toast_anim: toast_anim.kill()
 	if is_instance_valid(toast_card): toast_card.queue_free()
-	toast_card = S.panel(self, Rect2(0, -144, 1000, 125), Color("#392d45fa"), 31)
+	toast_card = panel(self, Rect2(0, -144, 1000, 125), surface, 31)
 	toast_card.z_index = 40
-	S.icon(toast_card, Art.texture(V1 + "ui/coin_icon.png"), Rect2(24, 28, 66, 66))
-	toast_header = S.label(toast_card, title, Rect2(109, 9, 860, 51), 30, MINT)
-	toast_body = S.label(toast_card, body, Rect2(110, 63, 858, 50), 28, CREAM)
+	S.icon(toast_card, game.theme_pack.texture("ui/coin_icon.png"), Rect2(24, 28, 66, 66))
+	toast_header = S.label(toast_card, title, Rect2(109, 9, 860, 51), 30, ink)
+	toast_body = S.label(toast_card, body, Rect2(110, 63, 858, 50), 28, ink)
 	layout()
 	toast_anim = create_tween()
-	toast_anim.tween_property(toast_card, "position:y", 21.0, 0.26).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	toast_anim.tween_property(toast_card, "position:y", top.position.y, 0.26).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	toast_anim.tween_interval(2.7)
 	toast_anim.tween_property(toast_card, "position:y", -144.0, 0.22)
 	toast_anim.tween_callback(toast_card.queue_free)
+
+func theme_page() -> void:
+	var palettes := [[mint, gold, coral], [Color("#BD89F4"), Color("#73D8DF"), Color("#F985C6")],
+		[Color("#C48E65"), Color("#E4B766"), Color("#8EA887")]]
+	for i in game.theme_pack.CARDS.size():
+		var entry: Array = game.theme_pack.CARDS[i]
+		var card := row(236)
+		var active: bool = game.theme_pack.active_id == entry[0]
+		var available: bool = game.theme_pack.available(entry[0])
+		var thumbnail := panel(card, Rect2(22, 22, 194, 191), palettes[i][0], 28)
+		if i == 0:
+			S.icon(thumbnail, Art.texture("res://assets/themes/cozy_mart_topdown/rooms/zone2_main_mart.png"), Rect2(40, 10, 114, 171))
+		else:
+			for j in 3:
+				panel(thumbnail, Rect2(21 + j * 53, 37 + (2 - j) * 17, 46, 96), palettes[i][j], 20)
+		S.label(card, entry[1], Rect2(245, 21, 676, 58), 41, ink)
+		description(card, entry[2], 87, 659, 55, 27).position.x = 245
+		var status := button(card, "Active" if active else ("Use theme" if available else "Coming Soon"),
+			Rect2(245, 146, 262, 69), mint if active or available else deep, game.theme_pack.activate.bind(entry[0]))
+		status.disabled = active or not available
+		if active: status.add_theme_stylebox_override("disabled", box(mint, 25))
+	var note := row(100)
+	S.label(note, "Themes change the look, not your shop progress.", Rect2(23, 12, 908, 75), 28, muted)

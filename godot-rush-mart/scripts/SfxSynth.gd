@@ -1,60 +1,48 @@
 extends AudioStreamPlayer
-
-var playback: AudioStreamGeneratorPlayback
-var tones: Array = []
-var clock := 0.0
-const RATE := 22050.0
+## Short synthesized cues, cached once instead of running an always-on stream.
+const RATE := 22050
+const NOTES := {
+	"scan": [[0.0, 1640, 0.085], [0.095, 1120, 0.09], [0.16, 1680, 0.17]],
+	"restock": [[0.0, 420, 0.12]],
+	"purr": [[0.0, 69, 0.32], [0.27, 74, 0.28], [0.52, 63, 0.28]],
+	"upgrade": [[0.0, 523, 0.14], [0.09, 659, 0.14], [0.18, 784, 0.26]],
+	"fever": [[0.0, 523, 0.18], [0.12, 784, 0.18], [0.24, 988, 0.18], [0.36, 1047, 0.35], [0.36, 784, 0.32]]
+}
+var clips := {}
 
 func _ready() -> void:
-	if DisplayServer.get_name() == "headless":
-		return
-	var generator := AudioStreamGenerator.new()
-	generator.mix_rate = RATE
-	generator.buffer_length = 0.12
-	stream = generator
-	playback_type = AudioServer.PLAYBACK_TYPE_STREAM
-	volume_db = -7
-	play()
-	playback = get_stream_playback()
-
-func _exit_tree() -> void:
-	if playback != null:
-		stop()
-		playback = null
+	if DisplayServer.get_name() == "headless": return
+	for kind: String in NOTES:
+		clips[kind] = synthesize(kind)
 
 func cue(kind: String) -> void:
-	if playback == null:
-		return
-	var notes: Array
-	match kind:
-		"scan": notes = [[0, 1640, 0.085], [0.095, 1120, 0.09], [0.16, 1680, 0.17]]
-		"restock": notes = [[0, 420, 0.12]]
-		"upgrade": notes = [[0, 523, 0.14], [0.09, 659, 0.14], [0.18, 784, 0.26]]
-		"fever": notes = [[0, 523, 0.18], [0.12, 784, 0.18], [0.24, 988, 0.18], [0.36, 1047, 0.35], [0.36, 784, 0.32]]
-	for n in notes:
-		tones.append([clock + float(n[0]), float(n[1]), float(n[2]), kind == "restock"])
+	if not clips.has(kind): return
+	stream = clips[kind]
+	play()
 
-func _process(_delta: float) -> void:
-	if playback == null:
-		return
-	var count := playback.get_frames_available()
-	if count <= 0:
-		return
-	var frames := PackedVector2Array()
-	frames.resize(count)
-	if tones.is_empty():
-		clock = 0.0
-	else:
-		for i in count:
-			var value := 0.0
-			for n in tones:
-				var t := clock - float(n[0])
-				if t >= 0 and t < float(n[2]):
-					var cycles := float(n[1]) * t
-					if n[3]:
-						cycles -= 1050.0 * t * t
-					value += 0.3 * sin(TAU * cycles) * minf(1, t * 180) * pow(1 - t / float(n[2]), 2)
-			frames[i] = Vector2.ONE * value
-			clock += 1.0 / RATE
-		tones = tones.filter(func(n): return clock < float(n[0]) + float(n[2]))
-	playback.push_buffer(frames)
+func synthesize(kind: String) -> AudioStreamWAV:
+	var length := 0.0
+	for note: Array in NOTES[kind]:
+		length = maxf(length, float(note[0]) + float(note[2]))
+	var frames := ceili(length * RATE)
+	var pcm := PackedByteArray()
+	pcm.resize(frames * 2)
+	for i in frames:
+		var time := float(i) / RATE
+		var sample := 0.0
+		for note: Array in NOTES[kind]:
+			var t := time - float(note[0])
+			var duration := float(note[2])
+			if t < 0 or t >= duration: continue
+			var phase := TAU * float(note[1]) * t
+			if kind == "restock": phase -= TAU * 1050.0 * t * t
+			var wave := sin(phase)
+			if kind == "purr": wave = (wave * 0.75 + sin(phase * 3.0) * 0.25) * (0.65 + 0.35 * sin(TAU * t * 23.0))
+			var envelope := minf(1, t * 180.0) * pow(1.0 - t / duration, 2)
+			sample += 0.3 * wave * envelope
+		pcm.encode_s16(2 * i, roundi(clampf(sample, -1.0, 1.0) * 32767.0))
+	var clip := AudioStreamWAV.new()
+	clip.format = AudioStreamWAV.FORMAT_16_BITS
+	clip.mix_rate = RATE
+	clip.data = pcm
+	return clip

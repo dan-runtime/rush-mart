@@ -5,25 +5,28 @@ const Synth := preload("res://scripts/SfxSynth.gd")
 const Customer := preload("res://scripts/CustomerActor.gd")
 const Stage := preload("res://scripts/RoomStage.gd")
 const UI := preload("res://scripts/StoreUI.gd")
-const Art := preload("res://scripts/MartArt.gd")
-const Ground := preload("res://scripts/Neighborhood.gd")
+const Themes := preload("res://scripts/ThemeManager.gd")
 const ROOM_NAMES := ["Street", "Main Mart", "Ramen", "Backroom"]
-const V1 := "res://assets/"
 const DECOR := [
-	["Mart Fit-Out", 240, "Bright tile, warm pendants and a new checkout."],
-	["Ramen & Coffee Corner", 550, "Open a cafe with seated guests and steady tips."],
-	["Backroom & Delivery Dock", 650, "Open the dock for delivery coins and R&D crates."],
-	["Drink Cooler", 190, "Stock cold drinks and take more orders."],
-	["Hot Food Bar", 230, "Add hot snacks to the shelves and menu."],
-	["Slurpee Machine", 260, "Pour frozen drinks with a checkout bonus."],
-	["Vending Machine", 110, "Install it on the Street and tap to collect coins."],
-	["Potted Plants", 95, "Bring two new plants to the Main Mart."]
+	["3-Door Chiller", 145, "Chilled drinks and another stop on the shopping route.", 1],
+	["Ramen & Coffee Corner", 550, "Open the cafe with its first table and steady tips.", 2],
+	["Backroom Access", 535, "Open the staff door and collect golden R&D crates.", 3],
+	["Grocery Cabinet", 165, "Shelves full of staples, treats and baked goods.", 1],
+	["Hot Food Bar", 230, "Serve steamed buns and warm snacks.", 1],
+	["Slush Machine", 260, "Pour colorful frozen drinks at the wall counter.", 1],
+	["Vending Machines", 110, "Place two machines on the Street for bonus coins.", 0],
+	["Bench & Sleeping Cat", 95, "Give the resident tabby a spot for a nap.", 0],
+	["Cup Noodles Aisle", 195, "Display cups and packets in the center aisle.", 1],
+	["Ice Cream Freezer", 210, "Make room for frosty treats.", 1],
+	["Candy Rack", 225, "Fill the front aisle with wrapped sweets.", 1],
+	["Ramen Tables", 280, "Set out three more tables in the cafe.", 2],
+	["Backroom Pallets", 240, "Fit the dock with two stacks and reserve shelving.", 3]
 ]
 const STAFF := [
 	["Cashier Helper", 170, "Automatically scans the first shopper in line.", 1],
-	["Barista", 230, "Serves more tips and raises the cafe's Product rating.", 2],
-	["Restocker", 250, "Refills the lowest shelf and expands capacity.", 3],
-	["Street Greeter", 115, "Brings more shoppers off the street and into the Mart.", 0]
+	["Barista", 230, "Brings more tips and raises the cafe's Product rating.", 2],
+	["Restocker", 250, "Refills the lowest shelf and increases capacity.", 3],
+	["Street Greeter", 115, "Brings more shoppers into the Mart.", 0]
 ]
 const INGREDIENTS := ["noodles", "chili", "ice", "berry", "bean", "milk", "bun"]
 const RECIPE_BOOK := [
@@ -32,88 +35,123 @@ const RECIPE_BOOK := [
 	["Iced Latte", ["bean", "milk"]],
 	["Cheese Siopao", ["bun"]]
 ]
-const ORDER_ART := ["icon_ramen", "icon_coffee", "icon_drink", "icon_hotdog", "icon_slurpee"]
-const BROWSE := [Vector2(168, 245), Vector2(256, 189), Vector2(220, 155), Vector2(136, 342), Vector2(342, 108)]
-const ENTRY := Vector2(153, 467)
-const AISLE := Vector2(238, 414)
-const HOME_VIEWS := [Vector2(498, 548), Vector2(576, 596), Vector2(537, 608), Vector2(543, 610)]
+const ORDER_ART := ["icon_ramen", "icon_coffee", "icon_drink", "icon_hotdog", "icon_slurpee", "icon_ramen", "icon_slurpee", "icon_drink"]
+const STOCK_KEYS := ["snack_aisle", "grocery", "chiller", "hot_food", "slush", "noodle_aisle", "freezer_aisle", "candy_aisle"]
+const ROOM_UNLOCK := {2: 1, 3: 2}
+const DECOR_SLOTS := {
+	"chiller": 0, "grocery": 3, "hot_food": 4, "slush": 5, "vending_left": 6, "vending_right": 6,
+	"street_bench": 7, "sleeping_tabby": 7, "noodle_aisle": 8, "freezer_aisle": 9, "candy_aisle": 10,
+	"ramen_table_2": 11, "ramen_table_3": 11, "ramen_table_4": 11, "seated_customer_2": 11,
+	"seated_customer_3": 11, "seated_customer_4": 11, "reserve_stock_1": 12, "reserve_stock_2": 12,
+	"delivery_stack_front": 12, "delivery_stack_back": 12
+}
+const STAFF_SLOTS := {"helper": 0, "barista": 1, "restocker": 2, "greeter": 3}
+const LIVE_ROLES := ["browsing_snacks", "browsing_noodles", "browsing_freezer", "being_served", "queue_one", "queue_two"]
+const MIN_ZOOM := 1.0
+const MAX_ZOOM := 1.45
 
+var theme_pack := Themes.new()
 var data := Save.new()
 var sfx := Synth.new()
 var hud := UI.new()
 var rooms: Array[Stage] = []
-var current_room := 1
+var current_room := -1
 var camera_target := Vector2.ZERO
+var zoom_target := 1.0
+var zoom_now := 1.0
 var saved_views := {}
 var line: Array[Customer] = []
 var shopper: Customer
 var fever := 0.0
+var combo := 0
+var combo_wait := 0.0
 var spawn_wait := 0.35
 var scan_wait := 0.0
 var stock_wait := 0.0
-var street_wait := 0.35
 var tips_wait := 0.0
 var cat_wait := 0.0
 var vending_wait := 0.0
-var delivery_wait := 0.0
 var hud_wait := 0.0
+var elapsed := 0.0
 var notice_stamp := ""
 var pointer_down := false
 var dragging := false
 var pointer_origin := Vector2.ZERO
 var pointer_last := Vector2.ZERO
+var fingers := {}
+var pinching := false
+var touch_origin := Vector2.ZERO
+var touch_dragging := false
 var merge_selection := -1
 
-@onready var ground = $Neighborhood
 @onready var camera: Camera2D = $Camera2D
 
 func _ready() -> void:
+	if not theme_pack.activate(Themes.DEFAULT):
+		push_error("The default theme is unavailable.")
+		set_process(false)
+		return
 	add_child(sfx)
 	sfx.volume_db = -7 if data.sound_enabled else -80
-	for i in ROOM_NAMES.size():
+	for id: String in Themes.IDS:
 		var stage := Stage.new()
 		$Rooms.add_child(stage)
-		stage.setup(i)
-		stage.furnish(self)
+		stage.setup(self, id)
 		rooms.append(stage)
 	$Interface.add_child(hud)
 	hud.setup(self)
+	for stage in rooms: stage.update_doors()
+	theme_pack.changed.connect(apply_theme)
 	get_viewport().size_changed.connect(update_camera)
 	get_window().focus_exited.connect(cancel_gesture)
 	visit(1)
 	update_stock()
-	if OS.get_cmdline_user_args().has("--portrait-preview") and DisplayServer.get_name() != "headless":
-		get_window().mode = Window.MODE_WINDOWED
-		get_window().size = Vector2i(450, 800)
+
+func apply_theme() -> void:
+	for stage in rooms:
+		stage.apply_theme()
+		for actor: Customer in stage.actors.get_children(): actor.apply_theme(theme_pack)
+	update_stock()
+	hud.apply_theme()
+	update_camera()
 
 func update_camera() -> void:
-	var size := get_viewport_rect().size
-	var fit := clampf(size.x / 1080.0, 1, 2.05)
-	camera.zoom = Vector2.ONE * (2.04 + (fit - 1.0) * 1.38)
-	camera_target = bounded(camera_target)
-	camera.position = camera_target
+	camera_target = bounded(camera_target, zoom_target)
+	camera.position = bounded(camera.position, zoom_now)
+	if current_room >= 0: camera.force_update_scroll()
 
-func bounded(point: Vector2) -> Vector2:
-	var half := get_viewport_rect().size / (camera.zoom * 2.0)
-	var area := Rect2(-18, 48, 1120, 972)
-	var minimum := area.position + half
-	var maximum := area.end - half
-	return Vector2(clampf(point.x, minf(minimum.x, area.get_center().x), maxf(maximum.x, area.get_center().x)),
-		clampf(point.y, minf(minimum.y, area.get_center().y), maxf(maximum.y, area.get_center().y)))
+func bounded(point: Vector2, factor: float) -> Vector2:
+	var half := get_viewport_rect().size / (2.0 * factor)
+	var center := theme_pack.canvas / 2.0
+	var margin := (center - half).max(Vector2.ZERO)
+	return point.clamp(center - margin, center + margin)
 
 func room_open(index: int) -> bool:
-	return index < 2 or data.decor[index - 1]
+	return index >= 0 and index < rooms.size() and (not ROOM_UNLOCK.has(index) or data.decor[ROOM_UNLOCK[index]])
+
+func slot_visible(room_id: String, key: String) -> bool:
+	if room_id == Themes.IDS[1] and key in LIVE_ROLES: return false
+	if DECOR_SLOTS.has(key): return data.decor[DECOR_SLOTS[key]]
+	if STAFF_SLOTS.has(key): return data.staff[STAFF_SLOTS[key]] > 0
+	return true
 
 func visit(index: int) -> bool:
+	if index < 0 or index >= rooms.size(): return false
 	if not room_open(index):
 		hud.open_page(0, "Unlock %s in Decor" % ROOM_NAMES[index])
 		return false
-	if camera_target != Vector2.ZERO: saved_views[current_room] = camera_target
+	if index == current_room: return true
+	cancel_gesture()
+	if current_room >= 0: saved_views[current_room] = [camera_target, zoom_target]
 	current_room = index
 	for i in rooms.size(): rooms[i].visible = i == index
-	ground.set_skin(rooms[index].skin)
-	camera_target = saved_views.get(index, HOME_VIEWS[index])
-	update_camera()
+	var view: Array = saved_views.get(index, [theme_pack.canvas / 2.0, 1.0])
+	camera_target = bounded(view[0], view[1])
+	zoom_target = view[1]
+	zoom_now = zoom_target
+	camera.zoom = Vector2.ONE * zoom_now
+	camera.position = camera_target
+	camera.force_update_scroll()
 	hud.update_live()
 	hud.show_room_tip(index)
 	return true
@@ -121,6 +159,15 @@ func visit(index: int) -> bool:
 func cancel_gesture() -> void:
 	pointer_down = false
 	dragging = false
+	fingers.clear()
+	pinching = false
+
+func zoom_at(at: Vector2, next: float, from := Vector2.INF) -> void:
+	var bounded_zoom := clampf(next, MIN_ZOOM, MAX_ZOOM)
+	var center := get_viewport_rect().size / 2.0
+	if from == Vector2.INF: from = at
+	camera_target = bounded(camera_target + (from - center) / zoom_target - (at - center) / bounded_zoom, bounded_zoom)
+	zoom_target = bounded_zoom
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -130,27 +177,74 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.keycode == KEY_ESCAPE:
 			if not hud.dismiss() and get_window().mode == Window.MODE_FULLSCREEN: toggle_fullscreen()
 			get_viewport().set_input_as_handled()
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and not hud.is_overlay_open():
-		pointer_down = true
-		dragging = false
-		pointer_origin = event.position
-		pointer_last = event.position
+	if hud.is_overlay_open() or pinching: return
+	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION: return
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			var step := 1.12 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.12
+			zoom_at(event.position, zoom_target * pow(step, maxf(1.0, event.factor)))
+			get_viewport().set_input_as_handled()
+		elif event.button_index == MOUSE_BUTTON_LEFT:
+			pointer_down = true
+			dragging = false
+			pointer_origin = event.position
+			pointer_last = event.position
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMagnifyGesture:
+		zoom_at(event.position, zoom_target * event.factor)
 		get_viewport().set_input_as_handled()
 
-# Touch uses Godot's mouse emulation, so a swipe and a mouse drag have the
-# same threshold and a release still reaches us when it crosses a HUD pill.
 func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed and not hud.blocks_world(event.position):
+			if fingers.is_empty():
+				touch_origin = event.position
+				touch_dragging = false
+			fingers[event.index] = event.position
+			if fingers.size() >= 2:
+				pinching = true
+				pointer_down = false
+			get_viewport().set_input_as_handled()
+		elif not event.pressed and fingers.has(event.index):
+			fingers.erase(event.index)
+			var tap: bool = not event.canceled and not pinching and not touch_dragging and event.position.distance_to(touch_origin) <= 15.0
+			if fingers.is_empty(): pinching = false
+			if tap and not hud.blocks_world(event.position):
+				tap_world(get_viewport().get_canvas_transform().affine_inverse() * event.position)
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventScreenDrag and fingers.has(event.index):
+		var ids := fingers.keys()
+		var prev: Vector2 = fingers[event.index]
+		fingers[event.index] = event.position
+		if pinching:
+			if fingers.size() >= 2 and event.index in [ids[0], ids[1]]:
+				var other: Vector2 = fingers[ids[1] if event.index == ids[0] else ids[0]]
+				var old_distance := maxf(12.0, prev.distance_to(other))
+				var distance := maxf(12.0, event.position.distance_to(other))
+				zoom_at((event.position + other) / 2.0, zoom_target * distance / old_distance, (prev + other) / 2.0)
+		else:
+			if event.position.distance_to(touch_origin) > 15.0: touch_dragging = true
+			if touch_dragging:
+				camera_target = bounded(camera_target - (event.position - prev) / zoom_target, zoom_target)
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+		# Engine-generated mouse input remains available to HUD controls.
+		return
+
 	if not pointer_down: return
 	if event is InputEventMouseMotion:
 		if event.position.distance_to(pointer_origin) > 15: dragging = true
 		if dragging:
-			camera_target = bounded(camera_target - (event.position - pointer_last) / camera.zoom)
+			camera_target = bounded(camera_target - (event.position - pointer_last) / zoom_target, zoom_target)
 		pointer_last = event.position
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
-		if not dragging and event.position.distance_to(pointer_origin) <= 15 and not hud.is_overlay_open():
-			tap_world(get_viewport().get_canvas_transform().affine_inverse() * event.position)
-		cancel_gesture()
+		var is_tap: bool = not dragging and event.position.distance_to(pointer_origin) <= 15.0 and not hud.blocks_world(event.position)
+		pointer_down = false
+		dragging = false
+		if is_tap: tap_world(get_viewport().get_canvas_transform().affine_inverse() * event.position)
 		get_viewport().set_input_as_handled()
 
 func toggle_fullscreen() -> void:
@@ -166,22 +260,30 @@ func toggle_fullscreen() -> void:
 func tap_world(at: Vector2) -> void:
 	if current_room == 1 and not line.is_empty():
 		var first := line[0]
-		if first.at_register and (first.bubble.get_global_rect().grow(13).has_point(at) or first.avatar.get_rect().has_point(first.avatar.to_local(at)) and first.avatar.is_pixel_opaque(first.avatar.to_local(at))):
+		if first.at_register and (first.bubble.get_global_rect().grow(22).has_point(at) or rooms[1].opaque(first.avatar, at)):
 			scan()
 			return
 	rooms[current_room].hit(at)
 
 func _process(delta: float) -> void:
-	camera.position = camera.position.lerp(camera_target, 1.0 - exp(-19.0 * delta))
+	if current_room < 0: return
+	elapsed += delta
+	var blend := 1.0 - exp(-18.0 * delta)
+	zoom_now = lerpf(zoom_now, zoom_target, blend)
+	camera.zoom = Vector2.ONE * zoom_now
+	camera.position = bounded(camera.position.lerp(camera_target, blend), zoom_now)
+	var pointer := get_viewport().get_mouse_position()
+	rooms[current_room].hover(get_global_mouse_position(), elapsed, not dragging and fingers.is_empty() and not hud.blocks_world(pointer))
 	fever = maxf(0, fever - delta)
+	combo_wait = maxf(0, combo_wait - delta)
+	if combo_wait == 0: combo = 0
 	cat_wait = maxf(0, cat_wait - delta)
 	vending_wait = maxf(0, vending_wait - delta)
-	delivery_wait = maxf(0, delivery_wait - delta)
 	spawn_wait -= delta
 	if shopper == null and line.size() < 3 and spawn_wait <= 0: spawn_shopper()
-	if data.staff[0] > 0:
+	if data.staff[0] > 0 and not line.is_empty() and line[0].at_register:
 		scan_wait += delta
-		if scan_wait > 6.0 - data.staff[0] * 1.1: scan()
+		if scan_wait > 4.8 - data.staff[0] * 0.9: scan()
 	if data.staff[2] > 0:
 		stock_wait += delta
 		if stock_wait > 9.0 - data.staff[2] * 1.4:
@@ -190,9 +292,6 @@ func _process(delta: float) -> void:
 			for index: int in rooms[1].shelves:
 				if lowest < 0 or data.stock[index] < data.stock[lowest]: lowest = index
 			if lowest >= 0 and data.stock[lowest] <= 2: restock(lowest, true)
-	if current_room == 0:
-		street_wait -= delta
-		if street_wait <= 0: spawn_passerby()
 	if room_open(2):
 		tips_wait += delta
 		if tips_wait >= 22.0 - 3.0 * data.staff[1]: cafe_tips()
@@ -202,52 +301,61 @@ func _process(delta: float) -> void:
 		hud.update_live()
 		check_notice()
 
-func tile(at: Vector2) -> Vector2:
-	return Ground.tile(at.x, at.y)
-
-func make_customer(parent: Node, food: int, premium := false, flip := false) -> Customer:
-	var c := Customer.new()
-	parent.add_child(c)
-	var key := "customer_vip" if premium else "customer_%d" % randi_range(1, 3)
-	c.setup(Art.texture(V1 + "characters/" + key + ".png"), Art.texture(V1 + "ui/" + ORDER_ART[food] + ".png"), premium, flip)
-	return c
+func entrance() -> Vector2:
+	var door := rooms[1].doorway("automatic_entrance")
+	return Vector2(door.get_center().x, door.end.y - 24)
 
 func spawn_shopper() -> void:
-	var active: Array = rooms[1].shelves.keys()
-	var in_stock := active.filter(func(i): return data.stock[i] > 0)
+	var stage := rooms[1]
+	var in_stock := stage.shelves.keys().filter(func(i): return data.stock[i] > 0)
 	if in_stock.is_empty():
 		spawn_wait = 1.0
 		return
 	var index: int = in_stock.pick_random()
-	var c := make_customer(rooms[1].actors, index, randf() < (0.62 if fever > 0 else 0.12))
+	var c := Customer.new()
+	stage.actors.add_child(c)
 	c.station = index
-	c.speed = 176 if fever > 0 else 137
-	c.position = tile(ENTRY)
+	var premium := randf() < (0.62 if fever > 0 else 0.12)
+	var key := "customer_vip" if premium else "customer_%d" % randi_range(1, 3)
+	c.setup(theme_pack, key, ORDER_ART[index], premium, randf() < 0.4)
+	c.speed = 405 if fever > 0 else 335
+	c.position = entrance()
 	shopper = c
-	var browse: Vector2 = BROWSE[index]
-	if rooms[1].skin == 2 and index == 0: browse = Vector2(248, 339)
-	var turn := Vector2(282, browse.y) if browse.y < 200 else Vector2(browse.x, 390)
-	var corner := Vector2(turn.x, 390)
-	c.walk([tile(AISLE), tile(corner), tile(turn), tile(browse)], func():
+	var shelf := stage.anchor(STOCK_KEYS[index])
+	var browse := shelf + Vector2(0, 48)
+	match index:
+		0: browse = stage.anchor("browsing_snacks", browse)
+		5: browse = stage.anchor("browsing_noodles", browse)
+		6: browse = stage.anchor("browsing_freezer", browse)
+	var lane := Vector2(stage.anchor("snack_aisle").x + 222, c.position.y)
+	var turn := Vector2(lane.x, browse.y)
+	c.walk([lane, turn, browse], func():
 		c.bubble.show()
 		await get_tree().create_timer(0.8).timeout
+		if not is_instance_valid(c): return
 		if data.stock[index] > 0: data.stock[index] -= 1
+		data.save()
 		update_stock()
 		c.bubble.hide()
-		c.walk([tile(turn), tile(corner), tile(AISLE)], func():
+		c.walk([turn, lane], func():
 			line.append(c)
 			shopper = null
 			align_line()
-			spawn_wait = 0.45 if fever > 0 else 2.7 - 0.6 * data.staff[3]
+			spawn_wait = 0.15 if fever > 0 else maxf(0.25, 1.8 - 0.50 * data.staff[3])
 		)
 	)
 
 func align_line() -> void:
+	var queue_slots := ["being_served", "queue_one", "queue_two"]
 	for i in line.size():
 		var c := line[i]
 		c.at_register = false
 		c.bubble.hide()
-		c.walk([tile(Vector2(383 - 53 * i, 275 + 57 * i))], func():
+		var target := rooms[1].anchor(queue_slots[i])
+		var route: Array = [target]
+		if c.position.x < target.x - 160.0:
+			route.push_front(Vector2(target.x - 84.0, c.position.y))
+		c.walk(route, func():
 			c.at_register = line.find(c) == 0
 			c.show_checkout(c.at_register)
 		)
@@ -255,13 +363,17 @@ func align_line() -> void:
 func scan() -> void:
 	if line.is_empty() or not line[0].at_register: return
 	var c: Customer = line.pop_front()
-	var pay: int = (50 + c.station * 6 + data.staff[0] * 4) * (2 if c.vip else 1) * (2 if fever > 0 else 1)
+	combo = mini(9, combo + 1)
+	combo_wait = 28.0
+	var pay: int = (50 + c.station * 6 + data.staff[0] * 4) * (2 if c.vip else 1) * (2 if fever > 0 else 1) + (combo - 1) * 5
 	data.customers_served += 1
 	scan_wait = 0
 	c.bubble.hide()
 	c.at_register = false
-	rooms[1].popup(c.position + Vector2(0, -150), "+%d C" % pay)
-	c.walk([tile(Vector2(467, 385)), tile(Vector2(335, 465)), tile(ENTRY)], c.queue_free)
+	rooms[1].popup(c.position - Vector2(0, 230), "*BEEP!*   +%d C" % pay)
+	if combo > 1: rooms[1].popup(c.position - Vector2(0, 299), "Rush Combo  ×%d" % combo)
+	var exit := entrance()
+	c.walk([Vector2(c.position.x, exit.y + 105.0), Vector2(exit.x, exit.y + 105.0), exit], c.queue_free)
 	align_line()
 	data.coins += pay
 	commit("scan")
@@ -273,22 +385,13 @@ func capacity() -> int:
 	return 6 + 2 * int(data.staff[2])
 
 func restock(index: int, automatic := false) -> void:
-	if data.stock[index] >= capacity() or not rooms[1].shelves.has(index): return
+	if data.stock[index] > 2 or not rooms[1].shelves.has(index): return
 	data.stock[index] = capacity()
 	var sprite: Sprite2D = rooms[1].shelves[index].sprite
 	rooms[1].bounce(sprite)
-	rooms[1].popup(sprite.global_position + Vector2(0, -88), "RESTOCKED", Color("#c7ffdb"))
+	rooms[1].popup(sprite.global_position - Vector2(0, 85), "Restocked")
 	update_stock()
 	commit("" if automatic else "restock")
-
-func spawn_passerby() -> void:
-	street_wait = randf_range(2.8, 5.0) - 0.30 * data.staff[3]
-	var flip := randf() < 0.5
-	var c := make_customer(rooms[0].actors, 0, false, flip)
-	var v := randf_range(433, 470)
-	c.position = Ground.tile(540 if flip else -55, v)
-	c.speed = randf_range(84, 120)
-	c.walk([Ground.tile(-55 if flip else 540, v)], c.queue_free)
 
 func cafe_tips() -> void:
 	tips_wait = 0
@@ -297,34 +400,40 @@ func cafe_tips() -> void:
 	data.cafe_rating = mini(15, data.cafe_rating + (2 if data.staff[1] > 0 else 1))
 	if current_room == 2 and not rooms[2].cafe_seats.is_empty():
 		var guest: Sprite2D = rooms[2].cafe_seats.pick_random()
-		rooms[2].popup(guest.global_position - Vector2(0, 154), "+%d C TIP" % pay)
+		rooms[2].popup(guest.global_position - Vector2(0, 154), "+%d C tip" % pay)
 	commit()
 
 func pet_cat() -> void:
-	if cat_wait > 0: return
+	if cat_wait > 0 or not rooms[0].props.has("sleeping_tabby"): return
 	cat_wait = 10
-	rooms[0].bounce(rooms[0].cat)
-	rooms[0].popup(rooms[0].cat.global_position - Vector2(0, 66), "PURR  +25 C")
+	var cat: Sprite2D = rooms[0].props.sleeping_tabby
+	rooms[0].bounce(cat)
+	rooms[0].popup(cat.global_position - Vector2(45, 70), "Purr…  +25 C")
 	data.coins += 25
-	commit("scan")
+	commit("purr")
 
-func use_vending() -> void:
+func use_vending(key: String) -> void:
+	var at := rooms[0].anchor(key) + Vector2(95, -238)
 	if vending_wait > 0:
-		rooms[0].popup(Ground.tile(441, 189) - Vector2(0, 130), "READY IN %ds" % ceili(vending_wait))
+		rooms[0].popup(at, "Ready in %ds" % ceili(vending_wait))
 		return
 	vending_wait = 24
 	data.coins += 38
-	rooms[0].popup(Ground.tile(441, 189) - Vector2(0, 128), "+38 C")
+	rooms[0].popup(at, "+38 C")
 	commit("scan")
 
-func claim_delivery() -> void:
-	if delivery_wait > 0:
-		rooms[3].popup(Ground.tile(152, 365) - Vector2(0, 65), "NEXT IN %ds" % ceili(delivery_wait))
+func claim_delivery(key: String) -> void:
+	if not room_open(3) or not rooms[3].props.has(key): return
+	var at := rooms[3].anchor(key) - Vector2(0, 111)
+	var now := Time.get_unix_time_from_system()
+	var seconds := float(data.crate_ready.get(key, 0)) - now
+	if seconds > 0:
+		rooms[3].popup(at, "Ready in %ds" % ceili(seconds))
 		return
-	delivery_wait = 55
+	data.crate_ready[key] = now + 55
 	data.crates += 1
-	data.coins += 60
-	rooms[3].popup(Ground.tile(152, 365) - Vector2(0, 65), "+60 C  +1 CRATE")
+	rooms[3].bounce(rooms[3].props[key])
+	rooms[3].popup(at, "+1 free R&D crate")
 	commit("upgrade")
 
 func pillars() -> Vector3i:
@@ -340,7 +449,8 @@ func rank_name() -> String:
 
 func decor_block(index: int) -> String:
 	if data.decor[index]: return "Installed"
-	if index in [3, 4, 5] and not data.decor[0]: return "Needs Mart Fit-Out"
+	if index == 11 and not room_open(2): return "Unlock Ramen first"
+	if index == 12 and not room_open(3): return "Unlock Backroom first"
 	return ""
 
 func buy_decor(index: int) -> void:
@@ -348,11 +458,15 @@ func buy_decor(index: int) -> void:
 	if decor_block(index) != "" or data.coins < cost: return
 	data.coins -= cost
 	data.decor[index] = true
-	for i in rooms.size(): rooms[i].furnish(self)
-	ground.set_skin(rooms[current_room].skin)
+	var target: int = DECOR[index][3]
+	if hud.page == 0:
+		hud.close_page()
+		visit(target)
+	rooms[target].furnish(true)
+	for stage in rooms: stage.update_doors()
 	update_stock()
 	commit("upgrade", true)
-	hud.toast("Facility upgraded", DECOR[index][0])
+	hud.toast("New fixture installed", DECOR[index][0])
 
 func staff_cost(index: int) -> int:
 	return roundi(STAFF[index][1] * pow(1.65, data.staff[index]))
@@ -362,8 +476,7 @@ func buy_staff(index: int) -> void:
 	if not room_open(STAFF[index][3]) or data.staff[index] >= 3 or data.coins < cost: return
 	data.coins -= cost
 	data.staff[index] += 1
-	var room: int = STAFF[index][3]
-	rooms[room].furnish(self)
+	rooms[STAFF[index][3]].furnish(true)
 	update_stock()
 	commit("upgrade", true)
 	hud.toast("Welcome to the crew" if data.staff[index] == 1 else "Training complete", STAFF[index][0])

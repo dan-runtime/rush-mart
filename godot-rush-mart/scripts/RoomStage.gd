@@ -1,182 +1,247 @@
 extends Node2D
 
 const Style := preload("res://scripts/MartStyle.gd")
-const Art := preload("res://scripts/MartArt.gd")
-const Ground := preload("res://scripts/Neighborhood.gd")
-const V1 := "res://assets/"
-const V2 := "res://assets_v2/"
-const SCENERY := [
-	"zone1_street", "zone2_main_starter", "zone2_main_upgraded", "zone3_ramen_cafe", "zone4_backroom"
-]
-const PROPS := {
-	"vending_machine": Vector2(176, 367.6), "stray_cat": Vector2(160, 202),
-	"street_bench": Vector2(192, 232.8), "potted_plant": Vector2(144, 293.2),
-	"starter_rack": Vector2(208, 324), "starter_register": Vector2(192, 264.8),
-	"ramen_bar_table": Vector2(224, 280.4), "hot_water_station": Vector2(160, 339.6),
-	"cafe_stool": Vector2(128, 229.2), "coffee_bar": Vector2(256, 328),
-	"delivery_pallet": Vector2(256, 272.4), "stock_crates": Vector2(208, 291.6),
-	"manager_desk": Vector2(224, 308.8)
+const Themes := preload("res://scripts/ThemeManager.gd")
+const STOCK_SLOTS := {
+	"snack_aisle": 0, "grocery": 1, "chiller": 2, "hot_food": 3,
+	"slush": 4, "noodle_aisle": 5, "freezer_aisle": 6, "candy_aisle": 7
 }
-const OLD_PROPS := {
-	"drink_cooler": Vector2(238, 380), "snack_shelf": Vector2(228, 385),
-	"hot_food_bar": Vector2(272, 346), "slurpee_machine": Vector2(199, 398),
-	"checkout_counter": Vector2(233, 396)
-}
+
+var game: Node
+var theme_pack: Themes
+var room_id: String
+var back: Texture2D
+var canvas: Vector2
+var furniture := Node2D.new()
 var actors := Node2D.new()
 var effects := Node2D.new()
-var shell := Sprite2D.new()
-var furniture: Node2D
-var targets: Array[Dictionary] = []
+var hints := Node2D.new()
+var props := {}
+var slots := {}
+var doors: Array[Dictionary] = []
 var shelves := {}
-var counter: Sprite2D
-var cat: Sprite2D
 var cafe_seats: Array[Sprite2D] = []
-var number: int
-var skin: int
 
-func setup(index: int) -> void:
-	number = index
-	add_child(shell)
-	shell.centered = false
+func setup(host: Node, id: String) -> void:
+	game = host
+	room_id = id
+	add_child(furniture)
+	actors.z_index = 1
 	add_child(actors)
-	actors.y_sort_enabled = true
+	effects.z_index = 4
 	add_child(effects)
-	effects.z_index = 3
+	hints.z_index = 3
+	add_child(hints)
+	apply_theme()
 
-func furnish(game: Node) -> void:
-	skin = number + 1 if number >= 2 else number
-	if number == 1 and game.data.decor[0]: skin = 2
-	shell.texture = Art.texture(V2 + "zones/" + SCENERY[skin] + ".png")
-	shell.position.y = 1000.0 - shell.texture.get_height()
-	if is_instance_valid(furniture):
-		actors.remove_child(furniture)
-		furniture.queue_free()
-	furniture = Node2D.new()
-	furniture.y_sort_enabled = true
-	actors.add_child(furniture)
-	targets.clear()
+func clear(layer: Node) -> void:
+	for child in layer.get_children():
+		layer.remove_child(child)
+		child.queue_free()
+
+func apply_theme() -> void:
+	theme_pack = game.theme_pack
+	var room: Dictionary = theme_pack.room(room_id)
+	back = theme_pack.texture(room.background, false)
+	canvas = theme_pack.canvas
+	clear(furniture)
+	clear(hints)
+	clear(effects)
+	props.clear()
+	slots.clear()
+	doors.clear()
 	shelves.clear()
 	cafe_seats.clear()
-	match number:
-		0:
-			put("street_bench", 481, 312, 0.66)
-			put("potted_plant", 90, 195, 0.73)
-			cat = put("stray_cat", 101, 382, 0.69)
-			target(cat, game.pet_cat)
-			if game.data.decor[6]:
-				target(put("vending_machine", 441, 189, 0.74), game.use_vending)
-			if game.data.staff[3] > 0: put("staff_greeter", 276, 243, 0.53)
-		1:
-			if skin == 2:
-				if game.data.decor[3]: station(game, "drink_cooler", 112, 35, 0.76, 2)
-				if game.data.decor[4]: station(game, "hot_food_bar", 77, 249, 0.70, 3)
-				if game.data.decor[5]: station(game, "slurpee_machine", 310, 43, 0.69, 4)
-				station(game, "snack_shelf", 209, 249, 0.73, 0)
-				station(game, "snack_shelf", 179, 100, 0.66, 1)
-			else:
-				station(game, "starter_rack", 47, 183, 0.89, 0)
-				station(game, "starter_rack", 211, 98, 0.85, 1)
-			put("manager", 383, 116, 0.46)
-			counter = put("checkout_counter" if skin == 2 else "starter_register", 389, 164, 0.68 if skin == 2 else 0.91)
-			target(counter, game.scan)
-			put("potted_plant", 59, 350, 0.65)
-			if game.data.decor[7]:
-				put("potted_plant", 463, 322, 0.73)
-				put("potted_plant", 33, 138, 0.58)
-			if game.data.staff[0] > 0: put("cashier_helper", 455, 104, 0.44)
-		2:
-			put("potted_plant", 52, 128, 0.74)
-			put("hot_water_station", 141, 70, 0.86)
-			put("coffee_bar", 365, 81, 0.91)
-			put("potted_plant", 445, 207, 0.69)
-			if game.data.staff[1] > 0: put("staff_barista", 270, 136, 0.53)
-			put("cafe_stool", 143, 343, 0.88)
-			cafe_seats.append(put("customer_seated_1", 143, 343, 0.59, false, 488))
-			put("ramen_bar_table", 162, 279, 0.91)
-			put("cafe_stool", 412, 290, 0.89)
-			cafe_seats.append(put("customer_seated_2", 412, 290, 0.59, true, 704))
-			put("ramen_bar_table", 343, 325, 0.89)
-		3:
-			put("manager_desk", 91, 148, 0.95)
-			put("stock_crates", 392, 176, 0.94)
-			put("delivery_pallet", 296, 100, 0.89)
-			target(put("delivery_pallet", 152, 365, 0.93), game.claim_delivery)
-			target(put("stock_crates", 334, 371, 0.91), game.claim_delivery)
-			if game.data.staff[2] > 0: put("staff_restocker", 225, 249, 0.55)
+	for slot: Dictionary in theme_pack.tuned_slots(room_id):
+		slots[slot.id] = slot
+	for connection: Dictionary in room.connections:
+		add_door(connection)
+	furnish()
+	queue_redraw()
 
-func put(key: String, u: float, v: float, scale_factor: float, flipped := false, depth := -1.0) -> Sprite2D:
-	var anchor: Vector2
-	var path: String
-	if PROPS.has(key):
-		anchor = PROPS[key]
-		path = V2 + "props/"
-	elif OLD_PROPS.has(key):
-		anchor = OLD_PROPS[key]
-		path = V1 + "props/"
-	elif key in ["manager", "cashier_helper"]:
-		anchor = Vector2(194, 406)
-		path = V1 + "characters/"
-	else:
-		anchor = Vector2(194, 400)
-		path = V2 + "characters/"
-	var origin := Node2D.new()
-	origin.position = Ground.tile(u, v)
-	if depth >= 0: origin.position.y = 452 + depth * 0.5
-	furniture.add_child(origin)
+func _draw() -> void:
+	if back == null: return
+	# Continue the perimeter of the painting outside the authored canvas on tall
+	# handsets (or wide desktop fullscreen) without scaling the doorway coordinates.
+	var ext := maxf(4096.0, get_viewport_rect().size.length())
+	var w := canvas.x
+	var h := canvas.y
+	draw_rect(Rect2(-ext, -ext, w + 2 * ext, h + 2 * ext), theme_pack.color("surface"))
+	draw_texture_rect_region(back, Rect2(0, -ext, w, ext), Rect2(0, 0, w, 1))
+	draw_texture_rect_region(back, Rect2(0, h, w, ext), Rect2(0, h - 1, w, 1))
+	draw_texture_rect_region(back, Rect2(-ext, 0, ext, h), Rect2(0, 0, 1, h))
+	draw_texture_rect_region(back, Rect2(w, 0, ext, h), Rect2(w - 1, 0, 1, h))
+	for ix in 2:
+		for iy in 2:
+			draw_texture_rect_region(back, Rect2(-ext if ix == 0 else w, -ext if iy == 0 else h, ext, ext),
+				Rect2(0 if ix == 0 else w - 1, 0 if iy == 0 else h - 1, 1, 1))
+	# Reflect a little painted texture into portrait overscan. It keeps the
+	# floor and the paper grain from stretching into one-pixel vertical bands.
+	var upper := minf(176.0, h * 0.1)
+	var lower := minf(320.0, h * 0.17)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(1, -1))
+	draw_texture_rect_region(back, Rect2(0, 0, w, 270), Rect2(0, 0, w, upper))
+	draw_set_transform(Vector2(0, h), 0.0, Vector2(1, -1))
+	draw_texture_rect_region(back, Rect2(0, -lower, w, lower), Rect2(0, h - lower, w, lower))
+	draw_set_transform(Vector2.ZERO)
+	draw_texture_rect(back, Rect2(Vector2.ZERO, canvas), false)
+
+func anchor(id: String, fallback := Vector2.ZERO) -> Vector2:
+	if not slots.has(id): return fallback
+	var at: Array = slots[id].at
+	return Vector2(at[0], at[1])
+
+func furnish(animate := false) -> void:
+	for key: String in slots:
+		if props.has(key) or not game.slot_visible(room_id, key): continue
+		var slot: Dictionary = slots[key]
+		var sprite := stamp(slot)
+		props[key] = sprite
+		if key.begins_with("seated_customer_"): cafe_seats.append(sprite)
+		if room_id == Themes.IDS[1] and STOCK_SLOTS.has(key):
+			var badge := make_tag(effects, "Restock", sprite.global_position + Vector2(0, 25), Vector2(184, 57), 25)
+			shelves[STOCK_SLOTS[key]] = {"sprite": sprite, "badge": badge}
+		if animate: bounce(sprite, true)
+	# Re-establish JSON layering even when a new purchase inserts an earlier slot.
+	var insertion := 0
+	for key: String in slots:
+		if props.has(key):
+			furniture.move_child(props[key].get_parent(), insertion)
+			insertion += 1
+	update_doors()
+
+func stamp(slot: Dictionary) -> Sprite2D:
+	var texture := theme_pack.texture(slot.asset)
+	var dimensions := texture.get_size()
+	var factor := float(slot.width) / dimensions.x if slot.has("width") else float(slot.height) / dimensions.y
+	var root := Node2D.new()
+	root.position = anchor(slot.id)
+	furniture.add_child(root)
+	var opacity := int(slot.get("shadow", 0))
+	if opacity > 0:
+		var width := dimensions.x * factor
+		root.draw.connect(func():
+			var radius := width * (0.25 if str(slot.asset).begins_with("characters/") else 0.43)
+			for i in range(4, 0, -1):
+				var shade := theme_pack.color("ink")
+				shade.a = opacity / 255.0 * 0.16
+				var ring := PackedVector2Array()
+				for n in 32:
+					var a := TAU * n / 32.0
+					ring.append(Vector2(cos(a), sin(a) * 0.15) * (radius + i * 3))
+				root.draw_colored_polygon(ring, shade)
+		)
 	var sprite := Sprite2D.new()
-	sprite.texture = Art.texture(path + key + ".png")
+	root.add_child(sprite)
+	sprite.texture = texture
 	sprite.centered = false
-	sprite.offset = -anchor
-	sprite.scale = Vector2(-1 if flipped else 1, 1) * scale_factor
-	sprite.position = Ground.tile(u, v) - origin.position
-	origin.add_child(sprite)
+	sprite.offset = -Vector2(dimensions.x * 0.5, dimensions.y)
+	sprite.flip_h = bool(slot.get("mirror", false))
+	sprite.scale = Vector2.ONE * factor
+	sprite.set_meta("fit", sprite.scale)
 	return sprite
 
-func target(sprite: Sprite2D, action: Callable) -> void:
-	targets.append({"sprite": sprite, "control": null, "action": action, "depth": sprite.get_parent().position.y})
-
-func station(game: Node, key: String, u: float, v: float, factor: float, index: int) -> void:
-	var sprite := put(key, u, v, factor)
-	target(sprite, game.restock.bind(index))
-	var root: Node2D = sprite.get_parent()
-	var badge := Style.panel(root, Rect2(-52, 5, 104, 31), Color("#432c39ed"), 12)
-	var label := Style.label(badge, "", Rect2(0, 0, 104, 31), 15, Style.PAPER)
+func make_tag(parent: Node, caption: String, at: Vector2, size: Vector2, font: int) -> Panel:
+	var tag := Style.panel(parent, Rect2(at - size / 2.0, size), theme_pack.color("surface"), 24)
+	tag.add_theme_stylebox_override("panel", Style.box(theme_pack.color("surface"), 24, theme_pack.color("border")))
+	var label := Style.label(tag, caption, Rect2(Vector2.ZERO, size), font, theme_pack.color("ink"))
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	shelves[index] = {"sprite": sprite, "badge": badge, "label": label}
-	targets.back().control = badge
+	return tag
+
+func add_door(connection: Dictionary) -> void:
+	var b: Array = connection.bounds
+	var bounds := Rect2(b[0], b[1], b[2] - b[0], b[3] - b[1])
+	var to := Themes.IDS.find(connection.to)
+	var center := bounds.get_center()
+	center.x = clampf(center.x, 113, canvas.x - 113)
+	var tag := make_tag(hints, "", center, Vector2(204, 56), 23)
+	var icon := Control.new()
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	Style.place(tag, icon, Rect2(14, 13, 29, 29))
+	var door := {"id": connection.id, "to": to, "bounds": bounds, "tag": tag, "icon": icon, "center": center,
+		"label": tag.get_child(0), "locked": false}
+	var label: Label = door.label
+	label.position.x = 25
+	label.size.x -= 25
+	icon.draw.connect(func():
+		var ink := theme_pack.color("ink")
+		if door.locked:
+			icon.draw_arc(Vector2(14, 13), 7, PI, TAU, 16, ink, 3, true)
+			icon.draw_style_box(Style.box(theme_pack.color("accent_gold"), 4, ink), Rect2(4, 12, 20, 15))
+			icon.draw_circle(Vector2(14, 19), 2, ink)
+		else:
+			var dir := -1.0 if bounds.get_center().x < canvas.x * 0.35 else 1.0
+			icon.draw_line(Vector2(14 - dir * 9, 15), Vector2(14 + dir * 9, 15), ink, 3, true)
+			for side: int in [-1, 1]:
+				icon.draw_line(Vector2(14 + dir * 9, 15), Vector2(14 + dir * 2, 15 + side * 7), ink, 3, true)
+	)
+	doors.append(door)
+
+func update_doors() -> void:
+	for door in doors:
+		door.locked = not game.room_open(door.to)
+		door.label.text = game.ROOM_NAMES[door.to]
+		door.icon.queue_redraw()
+
+func hover(point: Vector2, elapsed: float, enabled: bool) -> void:
+	for door in doors:
+		var hot: bool = enabled and (door.bounds.has_point(point) or door.tag.get_global_rect().has_point(point))
+		door.tag.modulate.a = 1.0 if hot else 0.85
+		door.tag.position.y = door.center.y - 28 + sin(elapsed * 2.3) * 6
+		door.tag.pivot_offset = Vector2(102, 28)
+		door.tag.scale = Vector2.ONE * (1.05 if hot else 1.0)
+
+func doorway(id: String) -> Rect2:
+	for door in doors:
+		if door.id == id: return door.bounds
+	return Rect2()
 
 func update_stock(stock: Array, capacity: int) -> void:
 	for index: int in shelves:
-		var row: Dictionary = shelves[index]
-		var count: int = stock[index]
-		row.badge.visible = count <= 2
-		row.label.text = "REFILL  %d/%d" % [count, capacity]
-		row.label.modulate = Color("#ffc5a1") if count == 0 else Color.WHITE
+		var badge: Panel = shelves[index].badge
+		badge.visible = stock[index] <= 2
+		badge.get_child(0).text = "Refill  %d/%d" % [stock[index], capacity]
 
 func hit(world_point: Vector2) -> bool:
-	var sorted := targets.duplicate()
-	sorted.sort_custom(func(a, b): return a.depth > b.depth)
-	for item in sorted:
-		var sprite: Sprite2D = item.sprite
-		var control: Control = item.control
-		var point := sprite.to_local(world_point)
-		if (control != null and control.visible and control.get_global_rect().has_point(world_point)) or (sprite.get_rect().has_point(point) and sprite.is_pixel_opaque(point)):
-			item.action.call()
+	for door in doors:
+		if door.bounds.has_point(world_point) or door.tag.get_global_rect().has_point(world_point):
+			game.visit(door.to)
+			return true
+	for index: int in shelves:
+		var shelf: Dictionary = shelves[index]
+		if shelf.badge.visible and (shelf.badge.get_global_rect().has_point(world_point) or opaque(shelf.sprite, world_point)):
+			game.restock(index)
+			return true
+	var keys := props.keys()
+	keys.reverse()
+	for key: String in keys:
+		if key == "sleeping_tabby" or key.begins_with("vending_") or key.begins_with("token_crate_"):
+			if not opaque(props[key], world_point): continue
+			if key == "sleeping_tabby": game.pet_cat()
+			elif key.begins_with("vending_"): game.use_vending(key)
+			else: game.claim_delivery(key)
 			return true
 	return false
 
-func popup(at: Vector2, caption: String, color := Color("#ffe4a9")) -> void:
-	var l := Style.label(effects, caption, Rect2(at.x - 120, at.y, 240, 34), 21, color)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.add_theme_constant_override("outline_size", 7)
-	l.add_theme_color_override("font_outline_color", Color("#4d2b38"))
-	var t := l.create_tween().set_parallel(true)
-	t.tween_property(l, "position:y", l.position.y - 49, 1.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	t.tween_property(l, "modulate:a", 0.0, 0.48).set_delay(0.77)
-	t.chain().tween_callback(l.queue_free)
+func opaque(sprite: Sprite2D, point: Vector2) -> bool:
+	var local := sprite.to_local(point)
+	return sprite.get_rect().has_point(local) and sprite.is_pixel_opaque(local)
 
-func bounce(sprite: Sprite2D) -> void:
-	var old := sprite.position.y
+func bounce(sprite: Sprite2D, from_small := false) -> void:
+	var rest: Vector2 = sprite.get_meta("fit")
+	if sprite.has_meta("bounce"):
+		var previous: Tween = sprite.get_meta("bounce")
+		if previous.is_valid(): previous.kill()
+	sprite.scale = rest * (0.52 if from_small else 0.91)
 	var tween := sprite.create_tween()
-	tween.tween_property(sprite, "position:y", old - 18.0, 0.13).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tween.tween_property(sprite, "position:y", old, 0.34).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+	sprite.set_meta("bounce", tween)
+	tween.tween_property(sprite, "scale", rest, 0.53).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func popup(at: Vector2, caption: String, tint := Color.TRANSPARENT) -> void:
+	var anchor_point := Vector2(clampf(at.x, 194.0, canvas.x - 194.0), at.y)
+	var tag := make_tag(effects, caption, anchor_point, Vector2(375, 57), 27)
+	if tint.a > 0: tag.get_child(0).add_theme_color_override("font_color", tint)
+	var tween := tag.create_tween().set_parallel()
+	tween.tween_property(tag, "position:y", tag.position.y - 57, 1.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_property(tag, "modulate:a", 0.0, 0.45).set_delay(0.95)
+	tween.chain().tween_callback(tag.queue_free)

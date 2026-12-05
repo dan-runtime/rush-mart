@@ -3,14 +3,14 @@ config_version=5
 [application]
 config/name="Rush Mart 24/7"
 run/main_scene="res://scenes/MainStore.tscn"
-config/features=PackedStringArray("4.3", "GL Compatibility")
+config/features=PackedStringArray("4.7", "GL Compatibility")
 
 [display]
 window/size/viewport_width=1080
 window/size/viewport_height=1920
 window/size/window_width_override=450
 window/size/window_height_override=800
-window/size/mode=3
+window/size/mode=0
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=1
@@ -22,4 +22,4 @@ pointing/emulate_mouse_from_touch=true
 2d/snap/snap_2d_transforms_to_pixel=false
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
-environment/defaults/default_clear_color=Color(0.43, 0.29, 0.30, 1)
+environment/defaults/default_clear_color=Color(1, 0.973, 0.933, 1)

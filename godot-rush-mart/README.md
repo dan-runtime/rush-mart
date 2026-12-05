@@ -1,34 +1,51 @@
-﻿# Rush Mart 24/7
+# Rush Mart 24/7
 
-Open this Godot project or double-click the existing **Play Rush Mart 24-7.bat**
-launcher in the parent folder. The game starts fullscreen. Press **F11** to
-switch to the **450 × 800** desktop preview or to return to fullscreen. On the
-command line, pass `-- --portrait-preview` to start in the smaller window.
+Open this Godot 4.7.2 project or double-click the **Play Rush Mart 24-7.bat**
+launcher in the parent folder. Desktop starts in a 450 × 800 window. Press
+**F11** for fullscreen and again to return to portrait preview.
 
-- Drag or swipe the store to look around. Use the pills to visit rooms.
-- Tap a shopper's coin bubble or the register to check them out. Tap low shelves
-  to refill them. The Cashier Helper and Restocker can take over these tasks.
-- Buy the **Mart Fit-Out** in Decor to change the look of Main Mart and unlock its
-  additional fixtures. Use Decor to unlock the Ramen Corner and Backroom.
-- In R&D, open a crate and tap two matching ingredients. The Recipe Book shows
-  which ingredient pairs each recipe needs.
-- Clipboard alerts are in-game previews. Hold **Hold to peek** to see a note.
-  **SETTLE** records the tab as settled in the game and starts 15 seconds of
-  double checkout earnings. It does not pay or connect to any real account.
+- Scroll or pinch to zoom from 1× to 1.45×. At higher zoom, drag or swipe to
+  move around. Doorways and the room pills use the same unlock rules.
+- Tap the front shopper's coin bubble to scan an order. Tap shelves marked
+  **Refill** to replenish them. The Cashier Helper and Restocker can do these
+  jobs for you.
+- Buy fixtures in **Decor**. The purchase takes you to the installed fixture
+  or newly opened room. Once installed, the Street tabby gives a coin bonus
+  and golden Backroom crates give free R&D draws.
+- In **R&D**, open crates and tap a matching pair on the 4 × 3 board. Merged
+  ingredients unlock recipes and shop bonuses.
+- **Clipboard** starts with nine fictional shop tabs. Hold **Hold to peek** to
+  reveal a private note. Alert previews never show the note. Settling a tab
+  grants 500 coins, three crates and 15 seconds of double checkout earnings.
 
-Progress automatically saves to `user://rush_mart_v2_save.json`.
+Progress saves to `user://rush_mart_cozy_save.json`. The **Theme** picker
+is a separate visual setting and does not write to that save.
+
+## Theme packs
+
+`scripts/ThemeManager.gd` loads `assets/themes/<theme_id>/theme.json` and
+`layout_slots.json`. A compatible pack provides the same four room IDs and
+gameplay slot IDs, with its own art, palette, room layout and doorway bounds.
+Placements use bottom-center anchors measured after trimming transparent PNG
+padding. Optional `slot_tuning` entries in the theme manifest adjust sprite
+height and ordering without modifying the artwork or the layout reference.
+The game owns unlocks, inventory, routes between semantic anchors and saves.
+
+When exporting, include `assets/themes/*/*.json` in the non-resource file
+filter. Godot's runtime reads those manifests directly as JSON.
 
 ## Checks
 
-Run these from the project directory using Godot 4.7.2.
+Run from the project directory with Godot 4.7.2.
 
 ```powershell
 godot --headless --path . --import
 godot --headless --path . --quit-after 90
-godot --headless --path . --script res://tools/playtest.gd
+godot --headless --path . --quit-after 1500 --script res://tools/playtest.gd
 python tools/validate_project.py
 ```
 
-The playtest uses a disposable in-memory save. For rendered 450 × 800
-screenshots, omit `--headless` and add `-- --capture` to the playtest command.
-It writes the PNGs to the current Windows temp directory.
+The gameplay test uses an in-memory shop and a temporary file to check save
+rotation. It does not write to the player’s save. Omit `--headless` and add
+`-- --capture` to capture the rendered portrait and tall layouts in the
+Windows temp directory.

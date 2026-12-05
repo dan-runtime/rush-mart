@@ -1,0 +1,54 @@
+{
+  "id": "cozy_mart_topdown",
+  "theme_number": 1,
+  "display_name": "Cozy Mart",
+  "setting": "Rush Mart 24/7",
+  "description": "Straight-wall, hand-painted gouache rooms for a warm neighborhood market.",
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "hud_clear_through_y": 280,
+    "dock_clear_from_y": 1620
+  },
+  "palette": {
+    "surface": "#FFF8EE",
+    "ink": "#5C3D2E",
+    "text": "#5C3D2E",
+    "border": "#DFC7A9",
+    "accent_mint": "#00C48C",
+    "accent_gold": "#F5A623",
+    "accent_coral": "#FF5A73"
+  },
+  "directories": {
+    "room_backgrounds": "rooms",
+    "props": "props",
+    "characters": "characters",
+    "ui": "ui"
+  },
+  "slot_tuning": {
+    "character_height_multiplier": 1.18,
+    "zone2_main_mart": {
+      "helper": {
+        "x": 895
+      }
+    },
+    "zone3_ramen_cafe": {
+      "seated_customer_1": {
+        "after": "ramen_table_1",
+        "dy": 18
+      },
+      "seated_customer_2": {
+        "after": "ramen_table_2",
+        "dy": 18
+      },
+      "seated_customer_3": {
+        "after": "ramen_table_3",
+        "dy": 18
+      },
+      "seated_customer_4": {
+        "after": "ramen_table_4",
+        "dy": 18
+      }
+    }
+  }
+}

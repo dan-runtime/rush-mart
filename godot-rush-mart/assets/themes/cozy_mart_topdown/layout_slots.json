@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "id": "cozy_mart_topdown",
+  "canvas": [
+    1080,
+    1920
+  ],
+  "coordinates": {
+    "origin": "top-left",
+    "connection_bounds": "[left, top, right, bottom] in pixels",
+    "slot_anchor": "bottom-center of nontransparent bounds at [x, y]",
+    "scale": "width or height in pixels after trimming transparent padding; preserves source ratio",
+    "ordering": "slots composite in array order from back to front",
+    "shadow": "optional ground-contact shadow opacity from 0 to 255"
+  },
+  "rooms": {
+    "zone1_street": {
+      "background": "rooms/zone1_street.png",
+      "preview": "endgame_topdown_zone1_street.jpg",
+      "connections": [
+        {"id": "automatic_entrance", "to": "zone2_main_mart", "label": "Automatic glass sliding door", "bounds": [545,539,799,822]}
+      ],
+      "slots": [
+        {"id": "vending_left", "asset": "props/vending_front.png", "at": [74,864], "width": 120, "shadow": 38},
+        {"id": "vending_right", "asset": "props/vending_front.png", "at": [206,864], "width": 120, "shadow": 38},
+        {"id": "frontage_planter_left", "asset": "props/planter_front.png", "at": [382,855], "width": 185, "shadow": 38},
+        {"id": "street_bench", "asset": "props/bench_front.png", "at": [941,925], "width": 241, "shadow": 38},
+        {"id": "sleeping_tabby", "asset": "props/stray_cat_front.png", "at": [956,866], "width": 83},
+        {"id": "frontage_planter_right", "asset": "props/planter_front.png", "at": [995,987], "width": 136, "shadow": 38},
+        {"id": "greeter", "asset": "characters/staff_greeter.png", "at": [790,1021], "height": 148, "shadow": 32},
+        {"id": "shopper_window", "asset": "characters/customer_1.png", "at": [327,1122], "height": 132, "shadow": 32},
+        {"id": "shopper_entrance", "asset": "characters/customer_2.png", "at": [617,1216], "height": 132, "shadow": 32, "mirror": true},
+        {"id": "shopper_bench", "asset": "characters/customer_3.png", "at": [909,1334], "height": 137, "shadow": 32},
+        {"id": "shopper_sidewalk", "asset": "characters/customer_vip.png", "at": [422,1476], "height": 142, "shadow": 32, "mirror": true},
+        {"id": "curb_planter", "asset": "props/planter_front.png", "at": [119,1470], "width": 179, "shadow": 38}
+      ]
+    },
+    "zone2_main_mart": {
+      "background": "rooms/zone2_main_mart.png",
+      "preview": "endgame_topdown_zone2_main_mart.jpg",
+      "connections": [
+        {"id": "staff_passage", "to": "zone4_backroom", "label": "Staff porthole swing door", "bounds": [13,280,148,641]},
+        {"id": "ramen_passage", "to": "zone3_ramen_cafe", "label": "Ramen & Coffee archway", "bounds": [958,820,1080,1160]},
+        {"id": "automatic_entrance", "to": "zone1_street", "label": "Automatic sliding door and welcome mat", "bounds": [0,1470,320,1610]}
+      ],
+      "slots": [
+        {"id": "chiller", "asset": "props/wall_chiller_front.png", "at": [278,642], "width": 250, "shadow": 17},
+        {"id": "grocery", "asset": "props/wall_grocery_front.png", "at": [542,642], "width": 242, "shadow": 17},
+        {"id": "hot_food", "asset": "props/hot_food_front.png", "at": [812,642], "width": 262, "shadow": 17},
+        {"id": "slush", "asset": "props/slush_front.png", "at": [1016,642], "width": 82, "shadow": 17},
+        {"id": "snack_aisle", "asset": "props/snack_shelf_front.png", "at": [265,901], "width": 393, "shadow": 38},
+        {"id": "noodle_aisle", "asset": "props/noodles_shelf_front.png", "at": [701,901], "width": 372, "shadow": 38},
+        {"id": "browsing_snacks", "asset": "characters/customer_1.png", "at": [103,1018], "height": 130, "shadow": 32},
+        {"id": "browsing_noodles", "asset": "characters/customer_2.png", "at": [490,1020], "height": 133, "shadow": 30, "mirror": true},
+        {"id": "freezer_aisle", "asset": "props/ice_cream_front.png", "at": [267,1200], "width": 400, "shadow": 38},
+        {"id": "candy_aisle", "asset": "props/candy_rack_front.png", "at": [704,1200], "width": 365, "shadow": 38},
+        {"id": "browsing_freezer", "asset": "characters/customer_3.png", "at": [408,1315], "height": 135, "shadow": 32, "mirror": true},
+        {"id": "manager", "asset": "characters/manager.png", "at": [811,1402], "height": 131},
+        {"id": "helper", "asset": "characters/cashier_helper.png", "at": [949,1405], "height": 124, "mirror": true},
+        {"id": "checkout", "asset": "props/checkout_front.png", "at": [802,1487], "width": 456, "shadow": 38},
+        {"id": "being_served", "asset": "characters/customer_vip.png", "at": [847,1562], "height": 131, "shadow": 32},
+        {"id": "queue_one", "asset": "characters/customer_2.png", "at": [753,1659], "height": 129, "shadow": 34, "mirror": true},
+        {"id": "queue_two", "asset": "characters/customer_3.png", "at": [677,1755], "height": 126, "shadow": 32}
+      ]
+    },
+    "zone3_ramen_cafe": {
+      "background": "rooms/zone3_ramen_cafe.png",
+      "preview": "endgame_topdown_zone3_ramen_cafe.jpg",
+      "connections": [
+        {"id": "ramen_passage", "to": "zone2_main_mart", "label": "Noren archway to Main Mart", "bounds": [0,817,111,1162]}
+      ],
+      "slots": [
+        {"id": "barista", "asset": "characters/staff_barista.png", "at": [271,568], "height": 129},
+        {"id": "coffee_service", "asset": "props/coffee_bar_front.png", "at": [309,646], "width": 474, "shadow": 24},
+        {"id": "ramen_service", "asset": "props/hot_water_front.png", "at": [798,646], "width": 443, "shadow": 24},
+        {"id": "entry_planter", "asset": "props/planter_front.png", "at": [71,781], "width": 125, "shadow": 30},
+        {"id": "back_planter", "asset": "props/planter_front.png", "at": [1001,801], "width": 128, "shadow": 30},
+        {"id": "seated_customer_1", "asset": "characters/customer_seated_1.png", "at": [282,964], "height": 115},
+        {"id": "ramen_table_1", "asset": "props/ramen_table_front.png", "at": [333,1037], "width": 317, "shadow": 38},
+        {"id": "seated_customer_2", "asset": "characters/customer_seated_1.png", "at": [830,964], "height": 115, "mirror": true},
+        {"id": "ramen_table_2", "asset": "props/ramen_table_front.png", "at": [774,1037], "width": 317, "shadow": 38, "mirror": true},
+        {"id": "seated_customer_3", "asset": "characters/customer_seated_1.png", "at": [389,1312], "height": 115, "mirror": true},
+        {"id": "ramen_table_3", "asset": "props/ramen_table_front.png", "at": [333,1385], "width": 317, "shadow": 38},
+        {"id": "seated_customer_4", "asset": "characters/customer_seated_1.png", "at": [723,1312], "height": 115},
+        {"id": "ramen_table_4", "asset": "props/ramen_table_front.png", "at": [774,1385], "width": 317, "shadow": 38, "mirror": true},
+        {"id": "front_planter_left", "asset": "props/planter_front.png", "at": [116,1550], "width": 163, "shadow": 38},
+        {"id": "front_planter_right", "asset": "props/planter_front.png", "at": [964,1550], "width": 163, "shadow": 38, "mirror": true}
+      ]
+    },
+    "zone4_backroom": {
+      "background": "rooms/zone4_backroom.png",
+      "preview": "endgame_topdown_zone4_backroom.jpg",
+      "connections": [
+        {"id": "staff_passage", "to": "zone2_main_mart", "label": "To Store porthole swing door", "bounds": [0,1450,192,1740]}
+      ],
+      "slots": [
+        {"id": "reserve_stock_1", "asset": "props/wall_grocery_front.png", "at": [149,642], "width": 252, "shadow": 19},
+        {"id": "reserve_stock_2", "asset": "props/wall_grocery_front.png", "at": [418,642], "width": 252, "shadow": 19},
+        {"id": "delivery_stack_back", "asset": "props/delivery_pallet_front.png", "at": [864,823], "width": 292, "shadow": 38},
+        {"id": "delivery_stack_front", "asset": "props/delivery_pallet_front.png", "at": [836,1045], "width": 345, "shadow": 38, "mirror": true},
+        {"id": "token_crate_1", "asset": "ui/token_crate.png", "at": [697,1127], "width": 105, "shadow": 35},
+        {"id": "token_crate_2", "asset": "ui/token_crate.png", "at": [817,1174], "width": 115, "shadow": 35, "mirror": true},
+        {"id": "token_crate_3", "asset": "ui/token_crate.png", "at": [937,1125], "width": 105, "shadow": 35},
+        {"id": "restocker", "asset": "characters/staff_restocker.png", "at": [638,1268], "height": 143, "shadow": 35},
+        {"id": "manager", "asset": "characters/manager.png", "at": [333,1375], "height": 137},
+        {"id": "manager_workspace", "asset": "props/manager_desk_front.png", "at": [372,1453], "width": 359, "shadow": 38}
+      ]
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "id": "cozy_mart",
+  "theme_number": 1,
+  "display_name": "Cozy Mart",
+  "setting": "Rush Mart 24/7",
+  "description": "Wide-angle, hand-painted pastel rooms and isolated gouache sprites for a warm neighborhood market.",
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "hud_clear_through_y": 280,
+    "dock_clear_from_y": 1620
+  },
+  "palette": {
+    "surface": "#FFF3DF",
+    "border": "#C89570",
+    "text": "#513327",
+    "accent_mint": "#A8D9BF",
+    "accent_gold": "#F2C66D",
+    "accent_coral": "#ED9B83",
+    "ink": "#5C3D2E"
+  },
+  "directories": {
+    "room_backgrounds": "rooms",
+    "props": "props",
+    "characters": "characters",
+    "ui": "ui"
+  }
+}

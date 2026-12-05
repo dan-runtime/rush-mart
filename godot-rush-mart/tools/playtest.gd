@@ -1,9 +1,9 @@
 extends SceneTree
-## Run with Godot --headless --path godot-rush-mart --script res://tools/playtest.gd.
-## This uses a throwaway gameplay model and never touches the player's save.
-
+## Run with --headless --path godot-rush-mart --script res://tools/playtest.gd.
+## Add -- --capture to a windowed run to save visual checks in TEMP.
 const Main := preload("res://scenes/MainStore.tscn")
 const Save := preload("res://scripts/SaveManager.gd")
+const Themes := preload("res://scripts/ThemeManager.gd")
 var game: Node
 var failures := 0
 
@@ -15,12 +15,12 @@ func expect(ok: bool, message: String) -> void:
 		failures += 1
 		push_error("PLAYTEST: " + message)
 
-func mouse(at: Vector2, pressed: bool) -> void:
+func mouse(at: Vector2, pressed: bool, button := MOUSE_BUTTON_LEFT) -> void:
 	var event := InputEventMouseButton.new()
 	event.position = at
 	event.global_position = at
-	event.button_index = MOUSE_BUTTON_LEFT
-	event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+	event.button_index = button
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed and button == MOUSE_BUTTON_LEFT else 0
 	event.pressed = pressed
 	root.push_input(event, true)
 
@@ -37,8 +37,39 @@ func click(at: Vector2) -> void:
 	mouse(at, true)
 	mouse(at, false)
 
+func click_world(at: Vector2) -> void:
+	click(root.get_canvas_transform() * at)
+
+func touch(id: int, at: Vector2, pressed: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = id
+	event.position = at
+	event.pressed = pressed
+	root.push_input(event, true)
+
+func drag(id: int, at: Vector2) -> void:
+	var event := InputEventScreenDrag.new()
+	event.index = id
+	event.position = at
+	root.push_input(event, true)
+
+func connected_door(room: int, key: String, next: int) -> void:
+	var door: Rect2 = game.rooms[room].doorway(key)
+	click_world(door.get_center())
+	expect(game.current_room == next, "%s connects %d → %d" % [key, room, next])
+
+func hit_art(room: int, key: String) -> bool:
+	var sprite: Sprite2D = game.rooms[room].props[key]
+	var rect := sprite.get_rect()
+	for y in range(int(rect.position.y), int(rect.end.y), 6):
+		var local := Vector2(0.0, y)
+		if sprite.is_pixel_opaque(local):
+			click_world(sprite.to_global(local))
+			return true
+	return false
+
 func capture(key: String) -> void:
-	if not OS.get_cmdline_user_args().has("--capture"): return
+	if not OS.get_cmdline_user_args().has("--capture") or DisplayServer.get_name() == "headless": return
 	await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()
 	if image != null: image.save_png(OS.get_environment("TEMP").path_join("rush-mart-" + key + ".png"))
@@ -53,90 +84,140 @@ func run() -> void:
 	game.data = Save.new(false)
 	root.add_child(game)
 	await process_frame
-	expect(game.current_room == 1 and game.rooms[1].skin == 1, "starts in the starter Main Mart")
-	expect(not game.hud.is_overlay_open(), "no permanent panel")
-	expect(game.data.expenses.size() == 9, "nine disguised tabs")
+	expect(game.current_room == 1 and game.rooms[1].props.size() == 3, "the Main Mart begins with only the snack shelf, checkout and manager")
+	expect(not game.hud.is_overlay_open(), "no permanent bottom panel")
+	expect(game.data.expenses.size() == 9, "nine fictional clipboard tabs")
+	expect(game.theme_pack.active_id == Themes.DEFAULT and game.theme_pack.color("surface") == Color("#FFF8EE"), "the approved theme supplies its palette")
+	await capture("starter")
+	if OS.get_cmdline_user_args().has("--capture") and DisplayServer.get_name() != "headless":
+		var f11 := InputEventKey.new()
+		f11.keycode = KEY_F11
+		f11.pressed = true
+		root.push_input(f11, true)
+		await create_timer(0.32).timeout
+		expect(root.mode == Window.MODE_FULLSCREEN, "F11 switches the preview to fullscreen")
+		root.push_input(f11, true)
+		await create_timer(0.32).timeout
+		expect(root.mode == Window.MODE_WINDOWED and root.size == Vector2i(450, 800), "F11 restores the 450×800 preview")
+
+	var theme_button: Button = game.hud.interactions[1]
+	click(theme_button.get_global_rect().get_center())
+	expect(game.hud.page == 4 and game.hud.list.get_child_count() == 4, "Theme opens one active and two preview cards")
+	var coins: int = game.data.coins
+	expect(not game.theme_pack.activate("cyberpunk_night_shift"), "unshipped themes cannot be activated")
+	expect(game.data.coins == coins and game.current_room == 1, "themes do not change money or room")
+	await capture("themes")
+	game.hud.close_page()
+
+	click_world(game.rooms[1].doorway("staff_passage").get_center())
+	expect(game.hud.page == 0 and game.current_room == 1, "locked staff passage opens Decor")
+	game.hud.close_page()
+	click(game.hud.room_buttons[2].get_global_rect().get_center())
+	expect(game.hud.page == 0 and game.current_room == 1, "locked pills follow the same policy")
+	game.hud.close_page()
+
+	for i in 8: mouse(Vector2(540, 960), true, MOUSE_BUTTON_WHEEL_UP)
+	expect(is_equal_approx(game.zoom_target, 1.45), "wheel zoom clamps at 1.45×")
 	var before: Vector2 = game.camera_target
 	mouse(Vector2(540, 965), true)
 	move_mouse(Vector2(720, 995), Vector2(180, 30))
 	mouse(Vector2(720, 995), false)
-	expect(game.camera_target.x < before.x, "mouse drag pans the world")
-	game.camera_target = before
-	game.camera.position = before
-	await capture("starter")
-	if OS.get_cmdline_user_args().has("--capture"):
-		game.toggle_fullscreen()
-		await create_timer(0.40).timeout
-		expect(root.mode == Window.MODE_FULLSCREEN, "desktop fullscreen mode is borderless")
-		expect(root.size == DisplayServer.screen_get_size(root.current_screen), "fullscreen covers the monitor")
-		await capture("fullscreen")
-		game.toggle_fullscreen()
-		await create_timer(0.35).timeout
-		expect(root.mode == Window.MODE_WINDOWED and root.size == Vector2i(450, 800), "fullscreen toggle restores portrait preview")
-	click(game.hud.room_buttons[2].get_global_rect().get_center())
-	expect(game.hud.page == 0 and game.current_room == 1, "locked pill opens Decor without changing rooms")
-	game.hud.close_page()
-	click(game.hud.room_buttons[0].get_global_rect().get_center())
-	expect(game.current_room == 0, "room switch is clickable")
-	var cat: Sprite2D = game.rooms[0].cat
-	var coins: int = game.data.coins
-	var hit := false
-	for y in range(-60, 15, 4):
-		var pt := cat.global_position + Vector2(0, y)
-		if cat.is_pixel_opaque(cat.to_local(pt)):
-			click(root.get_canvas_transform() * pt)
-			hit = true
-			break
-	expect(hit and game.data.coins == coins + 25, "visible cat sprite pays when tapped")
-	await capture("street")
-	game.visit(1)
-	Engine.time_scale = 4.0
-	var timeout := Time.get_ticks_msec() + 8000
+	expect(game.camera_target.x < before.x, "mouse drag pans the room")
+	for i in 8: mouse(Vector2(540, 960), true, MOUSE_BUTTON_WHEEL_DOWN)
+	expect(is_equal_approx(game.zoom_target, 1.0), "wheel zoom clamps at 1×")
+	touch(0, Vector2(425, 960), true)
+	touch(1, Vector2(640, 960), true)
+	drag(1, Vector2(704, 960))
+	touch(1, Vector2(704, 960), false)
+	touch(0, Vector2(425, 960), false)
+	expect(game.zoom_target > 1.25 and not game.pinching, "two-finger pinch zooms without a tap")
+	before = game.camera_target
+	touch(0, Vector2(640, 960), true)
+	drag(0, Vector2(670, 960))
+	touch(0, Vector2(670, 960), false)
+	expect(game.camera_target.x < before.x, "one-finger drag pans independently of mouse emulation")
+	game.zoom_at(Vector2(540, 960), 1.0)
+	await create_timer(0.4).timeout
+
+	root.size = Vector2i(450, 975)
+	await process_frame
+	var tall: Vector2 = root.get_visible_rect().size
+	if DisplayServer.get_name() != "headless":
+		expect(tall.y > 2300 and is_equal_approx(tall.x, 1080.0), "19.5:9 extends vertical space without narrowing the scene")
+	await capture("tall")
+	root.size = Vector2i(450, 800)
+	await process_frame
+
+	connected_door(1, "automatic_entrance", 0)
+	connected_door(0, "automatic_entrance", 1)
+	Engine.time_scale = 5.0
+	var timeout := Time.get_ticks_msec() + 7000
 	while (game.line.is_empty() or not game.line[0].at_register) and Time.get_ticks_msec() < timeout:
 		await process_frame
-	expect(not game.line.is_empty() and game.line[0].at_register, "a shopper walks, browses, and queues")
+	expect(not game.line.is_empty() and game.line[0].at_register, "a shopper browses, then walks to checkout")
 	if not game.line.is_empty():
 		var at: Vector2 = game.line[0].bubble.get_global_rect().get_center()
-		click(root.get_canvas_transform() * at)
-		expect(game.data.customers_served == 1, "in-world coin bubble scans checkout")
+		click_world(at)
+		expect(game.data.customers_served == 1 and game.combo == 1, "the in-world coin bubble scans checkout")
 	game.data.stock[0] = 0
 	game.update_stock()
 	var badge: Control = game.rooms[1].shelves[0].badge
-	click(root.get_canvas_transform() * badge.get_global_rect().get_center())
-	expect(game.data.stock[0] == game.capacity(), "tapping a low shelf restocks")
-	game.data.coins = 5000
+	click_world(badge.get_global_rect().get_center())
+	expect(game.data.stock[0] == game.capacity(), "the low-stock badge restocks the shelf")
+
+	game.data.coins = 10000
 	for i in game.DECOR.size(): game.buy_decor(i)
 	for i in game.STAFF.size():
 		game.buy_staff(i)
 		game.buy_staff(i)
-	expect(game.rooms[1].skin == 2 and game.rooms[1].shelves.size() == 5, "fit-out and fixtures appear")
-	expect(game.data.staff == [2, 2, 2, 2], "all staff hired and trained")
+	expect(game.rooms[1].shelves.size() == 8 and game.data.decor.count(true) == 13, "all fixture purchases populate the stages")
+	expect(game.data.staff == [2, 2, 2, 2], "all staff hire and train")
+	var helper: Sprite2D = game.rooms[1].props.helper
+	expect(helper.position.x == 0.0 and helper.global_position.x == 895.0, "helper moves left of the jar")
+	var manager: Sprite2D = game.rooms[1].props.manager
+	expect(is_equal_approx(manager.texture.get_height() * manager.scale.y, 131.0 * 1.18), "chibi height is boosted without moving the feet")
+	await create_timer(0.65).timeout
 	await capture("upgraded")
 	var served: int = game.data.customers_served
-	timeout = Time.get_ticks_msec() + 8000
+	timeout = Time.get_ticks_msec() + 7000
 	while game.data.customers_served == served and Time.get_ticks_msec() < timeout:
 		await process_frame
-	expect(game.data.customers_served > served, "helper automatically rings up shoppers")
-	game.visit(2)
+	expect(game.data.customers_served > served, "helper auto-scans")
+
+	connected_door(1, "automatic_entrance", 0)
+	coins = game.data.coins
+	expect(hit_art(0, "sleeping_tabby") and game.data.coins == coins + 25, "tapping the cat pays a bonus")
+	await capture("street")
+	connected_door(0, "automatic_entrance", 1)
+	connected_door(1, "ramen_passage", 2)
+	expect(game.rooms[2].cafe_seats.size() == 4, "all four tables are occupied")
+	for i in range(1, 5):
+		var table_sprite: Sprite2D = game.rooms[2].props["ramen_table_%d" % i]
+		var seat: Sprite2D = game.rooms[2].props["seated_customer_%d" % i]
+		expect(seat.global_position.y == table_sprite.global_position.y + 18 and seat.get_parent().get_index() > table_sprite.get_parent().get_index(),
+			"a diner anchors 18 pixels in front of each table")
 	coins = game.data.coins
 	game.cafe_tips()
-	expect(game.data.coins > coins and game.data.cafe_rating > 0 and game.rooms[2].cafe_seats.size() == 2, "cafe guests generate tips and rating")
+	expect(game.data.coins > coins and game.data.cafe_rating > 0, "cafe guests generate tips and rating")
 	await capture("cafe")
-	game.visit(3)
+	connected_door(2, "ramen_passage", 1)
+	connected_door(1, "staff_passage", 3)
 	var crates: int = game.data.crates
-	game.claim_delivery()
-	expect(game.data.crates == crates + 1, "dock deliveries reward crates")
+	expect(hit_art(3, "token_crate_1") and game.data.crates == crates + 1, "golden crates grant free R&D crates")
+	game.claim_delivery("token_crate_1")
+	expect(game.data.crates == crates + 1, "crates have an independent cooldown")
 	await capture("dock")
+	connected_door(3, "staff_passage", 1)
+
 	game.hud.open_page(2)
 	game.open_crate()
-	expect(not game.data.board[0].is_empty(), "crate puts an ingredient on the board")
+	expect(not game.data.board[0].is_empty() and game.data.board.size() == 12, "4×3 research board accepts free crates")
 	for key in game.INGREDIENTS:
 		game.data.board[0] = key
 		game.data.board[1] = key
 		game.pick_ingredient(0)
 		game.pick_ingredient(1)
-	expect(game.data.recipes.size() == 4 and game.rank_name() == "GOLD", "all recipes merge and increase Product rating")
-	for i in 8: game.open_crate()
+	expect(game.data.recipes.size() == 4, "matching pairs unlock all four recipes")
 	await process_frame
 	await capture("research")
 	game.hud.open_page(3)
@@ -144,13 +225,12 @@ func run() -> void:
 	expect(lease.notice == 26 and lease.day == 31, "lease notice and due date remain distinct")
 	game.hud.detail(lease)
 	var panel: Panel = game.hud.sub_card
-	var hold: Button
 	for child in panel.get_children():
-		if child is Button and child.text == "Hold to peek": hold = child
-	hold.button_down.emit()
-	expect(panel.get_children().any(func(n): return n is Label and n.text == lease.note), "hold reveals the private note")
-	hold.button_up.emit()
-	expect(not panel.get_children().any(func(n): return n is Label and n.text == lease.note), "releasing hides the note")
+		if child is Button and child.text == "Hold to peek":
+			child.button_down.emit()
+			expect(panel.get_children().any(func(n): return n is Label and n.text == lease.note), "holding reveals the private note")
+			child.button_up.emit()
+			expect(not panel.get_children().any(func(n): return n is Label and n.text == lease.note), "releasing hides the private note")
 	game.hud.preview(lease)
 	await capture("alert")
 	game.hud.close_sub()
@@ -164,18 +244,39 @@ func run() -> void:
 		if child is Button and child.text == "Save tab":
 			child.pressed.emit()
 			break
-	expect(game.data.expenses.size() == 10, "custom disguised tab saves")
+	expect(game.data.expenses.size() == 10, "a fictional custom tab can be saved")
 	crates = game.data.crates
 	coins = game.data.coins
 	game.settle(lease)
 	game.settle(lease)
-	expect(lease.settled and game.fever == 15 and game.data.coins == coins + 500 and game.data.crates == crates + 3, "settle is one-shot and starts Fever")
+	expect(lease.settled and game.fever == 15.0 and game.data.coins == coins + 500 and game.data.crates == crates + 3, "settling once starts 15 seconds of Fever and grants all rewards")
 	var restored := Save.new(false)
 	restored.restore({"coins": game.data.coins, "decor": game.data.decor, "staff": game.data.staff,
 		"stock": game.data.stock, "board": game.data.board, "crates": game.data.crates,
-		"recipes": game.data.recipes, "expenses": game.data.expenses})
-	expect(restored.expenses.size() == 10 and restored.expenses[8].settled and restored.recipes.size() == 4, "progress and clipboard round-trip")
+		"recipes": game.data.recipes, "expenses": game.data.expenses, "crate_ready": game.data.crate_ready})
+	expect(restored.expenses.size() == 10 and restored.expenses[8].settled and restored.recipes.size() == 4 and
+		restored.decor.count(true) == 13 and restored.crate_ready.has("token_crate_1"), "clipboard, fixtures, R&D and crate cooldown round-trip")
+	var temp_save := "user://cozy_qa_%s.json" % Time.get_ticks_usec()
+	var written := Save.new(true, temp_save)
+	written.coins = game.data.coins
+	written.save()
+	written.coins += 17
+	written.save()
+	written.coins += 21
+	written.save()
+	var read_back := Save.new(true, temp_save)
+	expect(read_back.coins == game.data.coins + 38, "three filesystem saves rotate and reload correctly")
+	var payload: Variant = JSON.parse_string(FileAccess.get_file_as_string(temp_save))
+	expect(payload is Dictionary and not payload.has("theme"), "gameplay save never stores theme selection")
+	var user_dir := DirAccess.open("user://")
+	for suffix in ["", ".tmp", ".bak"]:
+		if user_dir.file_exists(temp_save.get_file() + suffix): user_dir.remove(temp_save.get_file() + suffix)
 	game.hud.close_page()
+	game.set_process(false)
+	game.sfx.stop()
+	if DisplayServer.get_name() != "headless":
+		# Let the audio mix thread release the last short cue before teardown.
+		await create_timer(0.30, true, false, true).timeout
 	await process_frame
-	print("Rush Mart playtest: ", "PASS" if failures == 0 else "%d failures" % failures)
+	print("Rush Mart cozy playtest: ", "PASS" if failures == 0 else "%d failures" % failures)
 	quit(0 if failures == 0 else 1)

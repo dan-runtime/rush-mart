@@ -76,6 +76,18 @@ def main():
     check(len(tabs) == 9 and sum(tab[1] for tab in tabs) == 22299, "Default clipboard changed")
     check([tab[1] for tab in tabs if tab[2] == 23] == [100, 40], "Dec 23 needs both tabs")
     check(tabs[-1][2] == 31 and '["notice"] = 26' in save, "Lease notice date changed")
+    story = text("scripts/StoryManager.gd")
+    chapters = ast.literal_eval(story.split("const CHAPTERS := ", 1)[1].splitlines()[0])
+    quests = ast.literal_eval(story.split("const QUESTS := ", 1)[1].split("\nconst ", 1)[0])
+    portraits = ast.literal_eval(story.split("const PORTRAITS := ", 1)[1].split("\nconst ", 1)[0])
+    scenes = ast.literal_eval(story.split("const SCENES := ", 1)[1].split("\n\n", 1)[0])
+    check(len(chapters) == 4 and len(quests) == 10, "Expected four chapters and ten quest milestones")
+    check(all(coins > 0 and xp > 0 for _, coins, xp in quests), "Quest rewards need coins and XP")
+    check(len(scenes) == 5 and all(2 <= len(scene) <= 3 for scene in scenes), "Story scenes must stay short")
+    check({speaker for scene in scenes for speaker, _ in scene} == portraits.keys(), "Missing character portraits")
+    for portrait in portraits.values():
+        png_dimensions(KIT / portrait)
+    print(f"PASS: Four chapters, ten guided quests and {len(portraits)} character portraits.")
     print(f"PASS: Mobile viewport, four connected rooms, {count} art slots and {len(tabs)} clipboard tabs.")
 
 

@@ -1,5 +1,6 @@
 extends Node2D
 
+const Story := preload("res://scripts/StoryManager.gd")
 const Save := preload("res://scripts/SaveManager.gd")
 const Synth := preload("res://scripts/SfxSynth.gd")
 const Customer := preload("res://scripts/CustomerActor.gd")
@@ -10,7 +11,7 @@ const ROOM_NAMES := ["Street", "Main Mart", "Ramen", "Backroom"]
 const DECOR := [
 	["3-Door Chiller", 145, "Chilled drinks and another stop on the shopping route.", 1],
 	["Ramen & Coffee Corner", 550, "Open the cafe with its first table and steady tips.", 2],
-	["Backroom Access", 535, "Open the staff door and collect golden R&D crates.", 3],
+	["Backroom & Delivery Dock", 535, "Open the staff door and collect golden R&D crates.", 3],
 	["Grocery Cabinet", 165, "Shelves full of staples, treats and baked goods.", 1],
 	["Hot Food Bar", 230, "Serve steamed buns and warm snacks.", 1],
 	["Slush Machine", 260, "Pour colorful frozen drinks at the wall counter.", 1],
@@ -24,7 +25,7 @@ const DECOR := [
 ]
 const STAFF := [
 	["Cashier Helper", 170, "Automatically scans the first shopper in line.", 1],
-	["Barista", 230, "Brings more tips and raises the cafe's Product rating.", 2],
+	["Barista Leo", 230, "Brings more tips and raises the cafe's Product rating.", 2],
 	["Restocker", 250, "Refills the lowest shelf and increases capacity.", 3],
 	["Street Greeter", 115, "Brings more shoppers into the Mart.", 0]
 ]
@@ -52,6 +53,13 @@ const MAX_ZOOM := 1.45
 
 var theme_pack := Themes.new()
 var data := Save.new()
+var story := Story.new(self)
+var tip_coins: Array[Sprite2D] = []
+var heartbeat := 0.0
+var last_active_unix := 0
+var suspended := false
+var web_document: JavaScriptObject
+var web_visibility: JavaScriptObject
 var sfx := Synth.new()
 var hud := UI.new()
 var rooms: Array[Stage] = []
@@ -91,8 +99,8 @@ func _ready() -> void:
 		push_error("The default theme is unavailable.")
 		set_process(false)
 		return
+	sfx.set_enabled(data.sound_enabled)
 	add_child(sfx)
-	sfx.volume_db = -7 if data.sound_enabled else -80
 	for id: String in Themes.IDS:
 		var stage := Stage.new()
 		$Rooms.add_child(stage)
@@ -106,12 +114,72 @@ func _ready() -> void:
 	get_window().focus_exited.connect(cancel_gesture)
 	visit(1)
 	update_stock()
+	accrue_offline(data.last_played_unix)
+	story.resume()
+	if OS.has_feature("web"):
+		web_document = JavaScriptBridge.get_interface("document")
+		if web_document != null:
+			web_visibility = JavaScriptBridge.create_callback(on_web_visibility)
+			web_document.addEventListener("visibilitychange", web_visibility)
+			on_web_visibility([])
+
+func _exit_tree() -> void:
+	if web_document != null and web_visibility != null:
+		web_document.removeEventListener("visibilitychange", web_visibility)
+
+func on_web_visibility(_args: Array) -> void:
+	if web_document.hidden: suspend_session()
+	else: resume_session()
+
+func suspend_session() -> void:
+	if suspended: return
+	cancel_gesture()
+	suspended = true
+	data.save()
+	sfx.stream_suspended(true)
+
+func resume_session() -> void:
+	if not suspended: return
+	suspended = false
+	accrue_offline(last_active_unix)
+	sfx.stream_suspended(false)
+	offer_offline()
+
+func accrue_offline(since: int, now := int(Time.get_unix_time_from_system())) -> void:
+	last_active_unix = now
+	var seconds := clampi(now - since, 0, 28800)
+	if since > 0 and seconds >= 60:
+		var ratings := pillars()
+		var earnings := floori(float(seconds) / 60.0 * (ratings.x + ratings.y) / 5.0)
+		data.coins += earnings
+		data.offline_coins += earnings
+		data.offline_seconds = mini(28800, data.offline_seconds + seconds)
+	commit()
+
+func offer_offline() -> void:
+	if data.offline_coins > 0 and not hud.is_overlay_open(): hud.welcome_back()
+
+func acknowledge_offline() -> void:
+	data.offline_coins = 0
+	data.offline_seconds = 0
+	commit()
+
+func _notification(what: int) -> void:
+	if current_room < 0: return
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			if web_document == null: suspend_session()
+		NOTIFICATION_APPLICATION_RESUMED:
+			if web_document == null: resume_session()
+		NOTIFICATION_WM_CLOSE_REQUEST:
+			data.save()
 
 func apply_theme() -> void:
 	for stage in rooms:
 		stage.apply_theme()
 		for actor: Customer in stage.actors.get_children(): actor.apply_theme(theme_pack)
 	update_stock()
+	for coin in tip_coins: paint_tip(coin)
 	hud.apply_theme()
 	update_camera()
 
@@ -131,6 +199,7 @@ func room_open(index: int) -> bool:
 
 func slot_visible(room_id: String, key: String) -> bool:
 	if room_id == Themes.IDS[1] and key in LIVE_ROLES: return false
+	if key == "sleeping_tabby": return true
 	if DECOR_SLOTS.has(key): return data.decor[DECOR_SLOTS[key]]
 	if STAFF_SLOTS.has(key): return data.staff[STAFF_SLOTS[key]] > 0
 	return true
@@ -263,10 +332,49 @@ func tap_world(at: Vector2) -> void:
 		if first.at_register and (first.bubble.get_global_rect().grow(22).has_point(at) or rooms[1].opaque(first.avatar, at)):
 			scan()
 			return
+	if current_room == 1:
+		for coin in tip_coins:
+			if coin.position.distance_to(at) <= 53.0:
+				tip_coins.erase(coin)
+				coin.hide()
+				coin.queue_free()
+				data.coins += 25
+				rooms[1].popup(at - Vector2(0, 80), "+25 C")
+				commit("tip")
+				return
 	rooms[current_room].hit(at)
 
+func drop_tip(at: Vector2) -> void:
+	if tip_coins.size() >= 3: return
+	var coin := Sprite2D.new()
+	coin.position = at
+	rooms[1].add_child(coin)
+	coin.z_index = 3
+	paint_tip(coin)
+	tip_coins.append(coin)
+	var glow := coin.create_tween().set_loops()
+	glow.tween_property(coin, "self_modulate", Color(1.25, 1.16, 0.85), 0.58)
+	glow.tween_property(coin, "self_modulate", Color.WHITE, 0.58)
+	await get_tree().create_timer(28.0).timeout
+	if is_instance_valid(coin):
+		tip_coins.erase(coin)
+		coin.queue_free()
+
+func paint_tip(coin: Sprite2D) -> void:
+	coin.texture = theme_pack.texture("ui/coin_icon.png")
+	coin.scale = Vector2.ONE * (62.0 / maxf(coin.texture.get_width(), coin.texture.get_height()))
+
 func _process(delta: float) -> void:
-	if current_room < 0: return
+	if current_room < 0 or suspended: return
+	var now := int(Time.get_unix_time_from_system())
+	if now - last_active_unix >= 60:
+		accrue_offline(last_active_unix, now)
+		offer_offline()
+	last_active_unix = now
+	heartbeat += delta
+	if heartbeat >= 20.0:
+		heartbeat = 0
+		data.save()
 	elapsed += delta
 	var blend := 1.0 - exp(-18.0 * delta)
 	zoom_now = lerpf(zoom_now, zoom_target, blend)
@@ -300,6 +408,7 @@ func _process(delta: float) -> void:
 		hud_wait = 0
 		hud.update_live()
 		check_notice()
+		offer_offline()
 
 func entrance() -> Vector2:
 	var door := rooms[1].doorway("automatic_entrance")
@@ -331,7 +440,9 @@ func spawn_shopper() -> void:
 	var turn := Vector2(lane.x, browse.y)
 	c.walk([lane, turn, browse], func():
 		c.bubble.show()
+		if randf() < 0.38: c.say(STOCK_KEYS[index])
 		await get_tree().create_timer(0.8).timeout
+		while suspended: await get_tree().process_frame
 		if not is_instance_valid(c): return
 		if data.stock[index] > 0: data.stock[index] -= 1
 		data.save()
@@ -367,6 +478,9 @@ func scan() -> void:
 	combo_wait = 28.0
 	var pay: int = (50 + c.station * 6 + data.staff[0] * 4) * (2 if c.vip else 1) * (2 if fever > 0 else 1) + (combo - 1) * 5
 	data.customers_served += 1
+	if randf() < 0.25:
+		var landing := c.position + Vector2(-105, 95) + Vector2(randf_range(-24, 24), 0)
+		drop_tip(landing)
 	scan_wait = 0
 	c.bubble.hide()
 	c.at_register = false
@@ -406,6 +520,7 @@ func cafe_tips() -> void:
 func pet_cat() -> void:
 	if cat_wait > 0 or not rooms[0].props.has("sleeping_tabby"): return
 	cat_wait = 10
+	data.mochi_petted = true
 	var cat: Sprite2D = rooms[0].props.sleeping_tabby
 	rooms[0].bounce(cat)
 	rooms[0].popup(cat.global_position - Vector2(45, 70), "Purr…  +25 C")
@@ -483,7 +598,7 @@ func buy_staff(index: int) -> void:
 
 func toggle_sound() -> void:
 	data.sound_enabled = not data.sound_enabled
-	sfx.volume_db = -7 if data.sound_enabled else -80
+	sfx.set_enabled(data.sound_enabled)
 	commit("restock")
 
 func open_crate() -> void:
@@ -527,24 +642,31 @@ func pick_ingredient(index: int) -> void:
 	hud.refresh_page()
 
 func settle(tab: Dictionary) -> void:
-	if tab.settled: return
+	if not data.expenses.any(func(entry): return is_same(entry, tab)) or tab.settled_month == Save.month_key(): return
 	tab.settled = true
+	tab.settled_month = Save.month_key()
+	data.tabs_ever_settled += 1
 	data.coins += 500
 	data.crates += 3
 	fever = 15.0
 	spawn_wait = 0
 	commit("fever", true)
-	hud.toast("RUSH HOUR FEVER  /  15s", "+500 C and 3 free crates. Checkout pays double!")
+	story.cheer()
+
+func days_in_month(year: int, month: int) -> int:
+	if month == 2: return 29 if year % 4 == 0 and (year % 100 != 0 or year % 400 == 0) else 28
+	return 30 if month in [4, 6, 9, 11] else 31
 
 func upcoming() -> Dictionary:
 	var now := Time.get_date_dict_from_system()
-	var today := int(now.day) if now.month == 12 else 1
 	var best := {}
 	var nearest := 64
 	for tab in data.expenses:
 		if tab.settled: continue
-		var day := int(tab.notice) if today <= int(tab.notice) else int(tab.day)
-		var priority := day if day >= today else day + 31
+		var last_day := days_in_month(now.year, now.month)
+		var reminder := mini(tab.notice, last_day)
+		var due := mini(tab.day, last_day)
+		var priority := reminder if reminder >= now.day else (due if due >= now.day else reminder + last_day)
 		if priority < nearest:
 			nearest = priority
 			best = tab
@@ -555,10 +677,18 @@ func check_notice() -> void:
 	var stamp := "%d-%d-%d" % [today.year, today.month, today.day]
 	if notice_stamp == stamp: return
 	notice_stamp = stamp
-	if today.month != 12: return
+	var month := Save.month_key()
+	var last_day := days_in_month(today.year, today.month)
+	var changed := false
 	for tab in data.expenses:
-		if not tab.settled and (tab.notice == today.day or tab.day == today.day):
-			hud.toast("Store reminder", "%s  /  Dec %d" % [tab.title, tab.day])
+		var settled: bool = tab.settled_month == month
+		if tab.settled != settled:
+			tab.settled = settled
+			changed = true
+	if changed: hud.refresh_page()
+	for tab in data.expenses:
+		if not tab.settled and (mini(tab.notice, last_day) == today.day or mini(tab.day, last_day) == today.day):
+			hud.toast("Store reminder", "%s  /  Due day %d" % [tab.title, mini(tab.day, last_day)])
 			return
 
 func commit(cue := "", refresh_page := false) -> void:

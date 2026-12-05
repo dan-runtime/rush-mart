@@ -27,11 +27,19 @@ var recipes: Array = []
 var crates := 3
 var cafe_rating := 0
 var crate_ready := {}
+var story_step := 0
+var story_xp := 0
+var story_pending := 0
+var mochi_petted := false
+var tabs_ever_settled := 0
+var last_played_unix := 0
+var offline_coins := 0
+var offline_seconds := 0
 var persist := true
 var path := PATH
 
 func make_tab(title: String, amount: int, day: int, note: String) -> Dictionary:
-	return {"title": title, "amount": amount, "day": day, "note": note, "settled": false, "notice": day}
+	return {"title": title, "amount": amount, "day": day, "note": note, "settled": false, "settled_month": "", "notice": day}
 
 func _init(load_disk := true, save_path := PATH) -> void:
 	persist = load_disk
@@ -49,9 +57,22 @@ func _init(load_disk := true, save_path := PATH) -> void:
 			restore(parsed)
 			break
 
+static func month_key() -> String:
+	var now := Time.get_date_dict_from_system()
+	return "%04d-%02d" % [now.year, now.month]
+
 func restore(data: Dictionary) -> void:
 	coins = maxi(0, int(data.get("coins", coins)))
 	customers_served = maxi(0, int(data.get("customers_served", 0)))
+	story_step = clampi(int(data.get("story_step", 0)), 0, 10)
+	story_xp = maxi(0, int(data.get("story_xp", 0)))
+	story_pending = clampi(int(data.get("story_pending", 0 if story_step == 0 else -1)), -1, 4)
+	var max_scene := 4 if story_step == 10 else (3 if story_step >= 8 else (2 if story_step >= 6 else (1 if story_step >= 3 else 0)))
+	if story_pending > max_scene: story_pending = -1
+	mochi_petted = bool(data.get("mochi_petted", false))
+	last_played_unix = maxi(0, int(data.get("last_played_unix", 0)))
+	offline_coins = maxi(0, int(data.get("offline_coins", 0)))
+	offline_seconds = clampi(int(data.get("offline_seconds", 0)), 0, 28800)
 	sound_enabled = bool(data.get("sound_enabled", true))
 	crates = maxi(0, int(data.get("crates", 3)))
 	cafe_rating = clampi(int(data.get("cafe_rating", 0)), 0, 15)
@@ -69,19 +90,24 @@ func restore(data: Dictionary) -> void:
 	if data.get("bag") is Array: bag = data.bag
 	if data.get("parts") is Dictionary: parts = data.parts
 	if data.get("recipes") is Array: recipes = data.recipes
+	tabs_ever_settled = 0
 	var rows: Variant = data.get("expenses")
 	if rows is Array:
 		var loaded := []
 		for row in rows:
 			if row is Dictionary and row.has_all(["title", "amount", "day"]):
 				var tab := make_tab(str(row.title), maxi(1, int(row.amount)), clampi(int(row.day), 1, 31), str(row.get("note", "")))
-				tab.settled = bool(row.get("settled", false))
+				var was_settled := bool(row.get("settled", false))
+				tabs_ever_settled += int(was_settled)
+				tab.settled_month = str(row.get("settled_month", month_key() if was_settled else ""))
+				tab.settled = tab.settled_month == month_key()
 				tab.notice = clampi(int(row.get("notice", tab.day)), 1, tab.day)
 				loaded.append(tab)
-		if loaded.size() >= TABS.size():
-			expenses = loaded
+		expenses = loaded
+	tabs_ever_settled = maxi(0, int(data.get("tabs_ever_settled", tabs_ever_settled)))
 
 func save() -> void:
+	last_played_unix = int(Time.get_unix_time_from_system())
 	if not persist: return
 	var file := FileAccess.open(path + ".tmp", FileAccess.WRITE)
 	if file == null:
@@ -90,7 +116,10 @@ func save() -> void:
 	file.store_string(JSON.stringify({"coins": coins, "customers_served": customers_served,
 		"decor": decor, "staff": staff, "stock": stock, "sound_enabled": sound_enabled,
 		"expenses": expenses, "board": board, "bag": bag, "parts": parts, "recipes": recipes,
-		"crates": crates, "cafe_rating": cafe_rating, "crate_ready": crate_ready}))
+		"crates": crates, "cafe_rating": cafe_rating, "crate_ready": crate_ready,
+		"story_step": story_step, "story_xp": story_xp, "story_pending": story_pending,
+		"mochi_petted": mochi_petted, "tabs_ever_settled": tabs_ever_settled,
+		"last_played_unix": last_played_unix, "offline_coins": offline_coins, "offline_seconds": offline_seconds}))
 	file.flush()
 	var err := file.get_error()
 	file.close()

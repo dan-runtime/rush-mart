@@ -18,6 +18,30 @@ var order: Texture2D
 var key: String
 var order_key: String
 
+func say(stock_key: String) -> void:
+	var lines := ["Way cozier than HyperMart!", "Midnight fuel!", "Mochi is so cute!"]
+	if stock_key == "hot_food": lines.append("Warm siopao!")
+	if stock_key in ["chiller", "slush"]: lines.append("Cold drinks are life!")
+	var line: String = lines.pick_random()
+	var font := ThemeDB.fallback_font
+	var width := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x + 41
+	var left := clampf(global_position.x - width / 2.0, 12.0, theme_pack.canvas.x - width - 12.0)
+	var card := Style.panel(self, Rect2(left - global_position.x, bubble.position.y - 64.0, width, 56),
+		theme_pack.color("surface"), 20)
+	card.add_theme_stylebox_override("panel", Style.box(theme_pack.color("surface"), 20, theme_pack.color("border")))
+	card.z_index = 3
+	var text := Style.label(card, line, Rect2(0, 0, width, 54), 24, theme_pack.color("ink"))
+	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var tail_tip := Polygon2D.new()
+	var tip_x := clampf(global_position.x - left + 37, 16, width - 16)
+	tail_tip.polygon = PackedVector2Array([Vector2(tip_x - 10, 53), Vector2(tip_x + 10, 53), Vector2(tip_x, 64)])
+	tail_tip.color = theme_pack.color("surface")
+	card.add_child(tail_tip)
+	var fade := card.create_tween()
+	fade.tween_interval(1.05)
+	fade.tween_property(card, "modulate:a", 0, 0.24)
+	fade.tween_callback(card.queue_free)
+
 func setup(pack: Themes, sprite_key: String, food_key: String, premium: bool, flipped: bool) -> void:
 	key = sprite_key
 	order_key = food_key

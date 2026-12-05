@@ -12,6 +12,24 @@ var dock: Control
 var room_buttons: Array[Button] = []
 var lock_icons: Array[Control] = []
 var rank: Label
+var story_button: Button
+var quest: Button
+var quest_meta: Label
+var quest_text: Label
+var quest_badge: Label
+var quest_ready := false
+var dialogue_shade: ColorRect
+var dialogue_card: Panel
+var dialogue_index := 0
+var dialogue_lines: Array = []
+var dialogue_done: Callable
+var dialogue_speaker: Label
+var dialogue_body: Label
+var dialogue_portrait: TextureRect
+var dialogue_next: Button
+var resume_modal := false
+var editing_tab := false
+var keyboard_height := 0
 var surface: Color
 var ink: Color
 var edge: Color
@@ -107,12 +125,14 @@ func apply_theme() -> void:
 	var summary := panel(top, Rect2(12, 0, 1016, 106), surface, 36)
 	S.label(summary, "RUSH MART 24/7", Rect2(27, 9, 324, 46), 34, ink)
 	rank = S.label(summary, "", Rect2(28, 51, 300, 40), 24, muted)
-	var wallet := panel(summary, Rect2(354, 13, 253, 80), gold, 32)
+	var wallet := panel(summary, Rect2(317, 13, 242, 80), gold, 32)
 	S.icon(wallet, game.theme_pack.texture("ui/coin_icon.png"), Rect2(16, 16, 48, 48))
 	money = S.label(wallet, "", Rect2(77, 0, 164, 80), 34, ink)
-	mute = button(summary, "", Rect2(622, 10, 175, 86), tile, game.toggle_sound, 29)
+	mute = button(summary, "", Rect2(572, 10, 135, 86), tile, game.toggle_sound, 29)
 	interactions.append(mute)
-	interactions.append(button(summary, "Theme", Rect2(811, 10, 188, 86), mint, open_page.bind(4), 32))
+	interactions.append(button(summary, "Theme", Rect2(719, 10, 135, 86), tile, open_page.bind(4), 27))
+	story_button = button(summary, "Story", Rect2(866, 10, 135, 86), mint, story_journal, 30)
+	interactions.append(story_button)
 	for i in 4:
 		var b := button(top, game.ROOM_NAMES[i], Rect2(12 + 256 * i, 120, 248, 85), surface, game.visit.bind(i), 32)
 		room_buttons.append(b)
@@ -126,7 +146,14 @@ func apply_theme() -> void:
 			lock.draw_circle(Vector2(12, 15), 2, ink)
 		)
 		lock_icons.append(lock)
-	var fever_back := panel(top, Rect2(249, 221, 542, 54), coral, 22)
+	quest = button(top, "", Rect2(98, 226, 844, 102), surface, tap_quest)
+	quest_ready = false
+	quest_meta = S.label(quest, "", Rect2(24, 6, 570, 36), 23, muted)
+	quest_text = S.label(quest, "", Rect2(24, 40, 570, 56), 28, ink)
+	quest_badge = S.label(quest, "", Rect2(595, 8, 225, 86), 26, ink)
+	quest_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	interactions.append(quest)
+	var fever_back := panel(top, Rect2(249, 341, 542, 54), coral, 22)
 	fever = S.label(fever_back, "", Rect2(0, 0, 542, 54), 26, ink)
 	fever.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dock = Control.new()
@@ -155,6 +182,13 @@ func blocks_world(at: Vector2) -> bool:
 		if control.is_visible_in_tree() and control.get_global_rect().has_point(at): return true
 	return false
 
+func _process(_delta: float) -> void:
+	if not editing_tab or not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD): return
+	var current := DisplayServer.virtual_keyboard_get_height()
+	if current != keyboard_height:
+		keyboard_height = current
+		layout()
+
 func layout() -> void:
 	var viewport := get_viewport_rect().size
 	var left := (viewport.x - 1040) * 0.5
@@ -171,13 +205,19 @@ func layout() -> void:
 	if is_instance_valid(pane):
 		pane.position = Vector2(left, (viewport.y - pane.size.y) * 0.5)
 	if is_instance_valid(sub_card):
-		sub_card.position = (viewport - sub_card.size) * 0.5
+		var ratio := viewport.y / maxf(get_window().size.y, 1.0)
+		var available := viewport.y - maxf(safe_bottom, keyboard_height * ratio)
+		sub_card.position = Vector2((viewport.x - sub_card.size.x) * 0.5,
+			maxf(24 + safe_top, (available - sub_card.size.y) * 0.5))
+	if is_instance_valid(dialogue_card):
+		dialogue_card.position = Vector2(left + 26, viewport.y - safe_bottom - dialogue_card.size.y - 34)
 	if is_instance_valid(toast_card):
 		toast_card.position.x = left + 20
 
 func update_live() -> void:
 	if not is_instance_valid(money): return
-	rank.text = "SHOP RANK   /   " + game.rank_name()
+	rank.text = "%s  ·  %s XP" % [game.rank_name(), digits(game.data.story_xp)]
+	update_quest()
 	money.text = digits(game.data.coins)
 	mute.text = "Sound" if game.data.sound_enabled else "Muted"
 	mute.tooltip_text = "Toggle sound"
@@ -204,7 +244,7 @@ func show_room_tip(index: int) -> void:
 	var back: Panel = tip.get_parent()
 	back.modulate.a = 1
 	tip.text = [
-		"Pinch to explore  ·  Find the tabby after adding the bench",
+		"Pinch to explore  ·  Tap Mochi to say hello",
 		"Tap coin bubbles to scan  ·  Tap low shelves to refill",
 		"Seated guests leave tips as they eat",
 		"Tap a golden crate to collect a free R&D token"
@@ -222,9 +262,15 @@ func digits(n: int) -> String:
 	return out
 
 func is_overlay_open() -> bool:
-	return is_instance_valid(curtain) or is_instance_valid(sub)
+	return is_instance_valid(curtain) or is_instance_valid(sub) or is_instance_valid(dialogue_shade)
 
 func dismiss() -> bool:
+	if is_instance_valid(dialogue_shade):
+		finish_dialogue()
+		return true
+	if resume_modal:
+		close_welcome()
+		return true
 	if is_instance_valid(sub):
 		close_sub()
 		return true
@@ -243,6 +289,103 @@ func shade(alpha: float, callback: Callable) -> ColorRect:
 			callback.call()
 	)
 	return dim
+
+func tap_quest() -> void:
+	if game.story.complete(): story_journal()
+	elif game.story.ready(): game.story.claim()
+	else: game.story.guide()
+
+func update_quest() -> void:
+	var chapter: int = game.story.chapter()
+	var step: int = game.data.story_step
+	var complete: bool = game.story.complete()
+	var ready: bool = game.story.ready()
+	quest_meta.text = "STORY COMPLETE  ·  10/10" if complete else "CH. %d  /  %s" % [chapter + 1, game.story.CHAPTERS[chapter]]
+	quest_text.text = game.story.caption()
+	quest_badge.text = "CLAIM +%d C" % game.story.QUESTS[step][1] if ready else ("Journal  ›" if complete else "Guide  ›")
+	quest.tooltip_text = "%s  ·  %s" % [quest_text.text, quest_badge.text]
+	if ready != quest_ready:
+		quest_ready = ready
+		var fill := gold if ready else surface
+		for mode in ["normal", "hover", "pressed"]:
+			var color := fill.lightened(0.12) if mode == "hover" else (fill.darkened(0.08) if mode == "pressed" else fill)
+			quest.add_theme_stylebox_override(mode, box(color, 42))
+
+func story_journal() -> void:
+	game.cancel_gesture()
+	var card := dialog("Story Journal", 887 if game.story.complete() else 786)
+	S.label(card, game.story.TITLE, Rect2(36, 103, 871, 63), 43, ink)
+	S.label(card, "%d/10 quests claimed  ·  %s XP" % [game.data.story_step, digits(game.data.story_xp)],
+		Rect2(37, 174, 870, 48), 28, muted)
+	for i in game.story.CHAPTERS.size():
+		var unlocked: bool = i <= game.story.chapter()
+		var entry := panel(card, Rect2(35, 240 + i * 122, 882, 108), tile, 22)
+		S.label(entry, "CHAPTER %d" % (i + 1), Rect2(20, 6, 600, 39), 23, muted)
+		S.label(entry, game.story.CHAPTERS[i], Rect2(20, 42, 609, 56), 35, ink)
+		var replay := button(entry, "Replay" if unlocked else "Locked", Rect2(655, 14, 207, 80), mint,
+			game.story.play.bind(i), 28)
+		replay.disabled = not unlocked
+	if game.story.complete():
+		button(card, "Replay epilogue", Rect2(35, 745, 882, 90), gold, game.story.play.bind(4), 29)
+
+func show_dialogue(heading: String, lines: Array, done: Callable) -> void:
+	close_sub()
+	game.cancel_gesture()
+	dialogue_lines = lines
+	dialogue_done = done
+	dialogue_index = 0
+	dialogue_shade = shade(0.31, func(): pass)
+	dialogue_card = panel(dialogue_shade, Rect2(0, 0, 988, 423), surface, 42)
+	dialogue_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	S.label(dialogue_card, heading, Rect2(33, 24, 919, 46), 26, muted)
+	panel(dialogue_card, Rect2(28, 87, 215, 293), tile, 31)
+	dialogue_portrait = S.icon(dialogue_card, null, Rect2(37, 100, 197, 269))
+	dialogue_speaker = S.label(dialogue_card, "", Rect2(269, 85, 678, 63), 40, ink)
+	dialogue_body = S.label(dialogue_card, "", Rect2(269, 159, 677, 148), 32, ink)
+	dialogue_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dialogue_body.max_lines_visible = 3
+	dialogue_next = button(dialogue_card, "", Rect2(656, 319, 291, 85), mint, advance_dialogue, 32)
+	var skip := button(dialogue_card, "Skip", Rect2(271, 319, 127, 85), tile, finish_dialogue, 25)
+	skip.visible = lines.size() > 1
+	layout()
+	render_dialogue()
+
+func render_dialogue() -> void:
+	var line: Array = dialogue_lines[dialogue_index]
+	dialogue_speaker.text = line[0]
+	dialogue_body.text = line[1]
+	dialogue_portrait.texture = game.theme_pack.texture(game.story.PORTRAITS[line[0]])
+	dialogue_next.text = "Next  ›" if dialogue_index + 1 < dialogue_lines.size() else "Continue"
+
+func advance_dialogue() -> void:
+	dialogue_index += 1
+	if dialogue_index >= dialogue_lines.size(): finish_dialogue()
+	else: render_dialogue()
+
+func finish_dialogue() -> void:
+	if not is_instance_valid(dialogue_shade): return
+	remove_child(dialogue_shade)
+	dialogue_shade.queue_free()
+	dialogue_shade = null
+	dialogue_card = null
+	dialogue_done.call()
+
+func welcome_back() -> void:
+	var card := dialog("Welcome Back!", 505)
+	resume_modal = true
+	card.get_children().filter(func(n): return n is Button)[0].hide()
+	S.icon(card, game.theme_pack.texture("ui/coin_icon.png"), Rect2(39, 116, 131, 131))
+	var seconds: int = game.data.offline_seconds
+	var away := "%dh %02dm" % [floori(seconds / 3600.0), floori(seconds / 60.0) % 60]
+	S.label(card, "+%s C while you were away" % digits(game.data.offline_coins), Rect2(189, 123, 721, 76), 39, ink)
+	S.label(card, "%s of idle earnings  ·  8-hour cap" % away, Rect2(190, 198, 721, 55), 29, muted)
+	description(card, "Your Facility and Service ratings kept the mart earning. The coins are already in your wallet.", 262, 860, 101, 29)
+	button(card, "Back to the mart", Rect2(35, 386, 880, 86), mint, close_welcome, 31)
+
+func close_welcome() -> void:
+	resume_modal = false
+	close_sub()
+	game.acknowledge_offline()
 
 func open_page(index: int, note := "") -> void:
 	close_page()
@@ -381,7 +524,10 @@ func research_page() -> void:
 func clipboard_page() -> void:
 	var actions := row(110)
 	button(actions, "+ Add Tab", Rect2(17, 15, 297, 79), mint, add_tab, 29)
-	button(actions, "Preview lock-screen alert", Rect2(330, 15, 596, 79), deep, preview_next, 27)
+	var alert := button(actions, "Preview lock-screen alert", Rect2(330, 15, 596, 79), deep, preview_next, 27)
+	alert.disabled = game.data.expenses.is_empty()
+	if game.data.expenses.is_empty():
+		description(row(120), "No tabs yet. Add a tab to track a monthly due date.", 22, 896, 71, 28)
 	var ordered: Array = game.data.expenses.duplicate()
 	ordered.sort_custom(func(a, b): return a.day < b.day)
 	for tab: Dictionary in ordered:
@@ -394,11 +540,13 @@ func clipboard_page() -> void:
 		settle_button.disabled = tab.settled
 
 func schedule(tab: Dictionary) -> String:
-	return "%s C  ·  Dec %d%s" % [digits(tab.amount), tab.day, "  ·  Notice Dec %d" % tab.notice if tab.notice != tab.day else ""]
+	return "%s C  ·  Monthly day %d%s" % [digits(tab.amount), tab.day, "  ·  Notice day %d" % tab.notice if tab.notice != tab.day else ""]
 
 func dialog(title: String, height: int) -> Panel:
 	close_sub()
-	sub = shade(0.66, close_sub)
+	sub = shade(0.66, func():
+		if not resume_modal: close_sub()
+	)
 	sub_card = panel(sub, Rect2(0, 0, 952, height), surface, 38)
 	sub_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	S.label(sub_card, title, Rect2(35, 17, 693, 77), 38, ink)
@@ -407,6 +555,8 @@ func dialog(title: String, height: int) -> Panel:
 	return sub_card
 
 func close_sub() -> void:
+	editing_tab = false
+	keyboard_height = 0
 	if is_instance_valid(sub):
 		remove_child(sub)
 		sub.queue_free()
@@ -414,7 +564,7 @@ func close_sub() -> void:
 	sub_card = null
 
 func detail(tab: Dictionary) -> void:
-	var card := dialog("Store tab", 571)
+	var card := dialog("Store tab", 666)
 	S.label(card, tab.title, Rect2(34, 111, 885, 65), 40, ink)
 	S.label(card, schedule(tab), Rect2(36, 177, 880, 58), 31, ink)
 	var hidden := description(card, "Manager note concealed", 244, 867, 90, 29)
@@ -436,6 +586,24 @@ func detail(tab: Dictionary) -> void:
 		game.settle(tab)
 	, 29)
 	b.disabled = tab.settled
+	button(card, "Edit", Rect2(34, 550, 430, 85), mint, tab_form.bind(tab), 29)
+	button(card, "Delete", Rect2(482, 550, 435, 85), coral, delete_tab.bind(tab), 29)
+
+func delete_tab(tab: Dictionary) -> void:
+	var card := dialog("Delete this tab?", 340)
+	description(card, tab.title, 108, 884, 55, 32)
+	description(card, "This removes the monthly reminder and private note.", 166, 884, 52, 27)
+	button(card, "Keep tab", Rect2(34, 233, 430, 81), tile, detail.bind(tab), 28)
+	button(card, "Delete tab", Rect2(482, 233, 435, 81), coral, func():
+		var tabs: Array = game.data.expenses
+		for i in tabs.size():
+			if is_same(tabs[i], tab):
+				tabs.remove_at(i)
+				break
+		close_sub()
+		game.notice_stamp = ""
+		game.commit("restock", true)
+	, 28)
 
 func field(card: Panel, prompt: String, y: int, limit: int) -> LineEdit:
 	var f := LineEdit.new()
@@ -447,28 +615,52 @@ func field(card: Panel, prompt: String, y: int, limit: int) -> LineEdit:
 	return f
 
 func add_tab() -> void:
-	var card := dialog("Add store tab", 710)
-	var tab_name := field(card, "Disguised store tab name", 109, 52)
-	var amount := field(card, "Amount in coins", 205, 8)
-	var day := field(card, "December due day (1–31)", 301, 2)
-	var note := field(card, "Private manager note (optional)", 397, 120)
+	tab_form()
+
+func tab_form(tab := {}) -> void:
+	var editing := not tab.is_empty()
+	var card := dialog("Edit store tab" if editing else "Add store tab", 816)
+	editing_tab = true
+	S.label(card, "Tab title", Rect2(36, 99, 880, 38), 25, muted)
+	S.label(card, "Amount in coins", Rect2(36, 225, 880, 38), 25, muted)
+	S.label(card, "Monthly due day", Rect2(36, 351, 880, 38), 25, muted)
+	S.label(card, "Private manager note", Rect2(36, 477, 880, 38), 25, muted)
+	var tab_name := field(card, "Window Display Supplies", 140, 52)
+	var amount := field(card, "Positive amount", 266, 8)
+	var day := field(card, "1–31 (short months use the last day)", 392, 2)
+	var note := field(card, "Optional · never included in alerts", 518, 120)
 	amount.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 	day.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 	note.secret = true
-	var error := S.label(card, "", Rect2(35, 490, 878, 67), 26, ink)
-	button(card, "Save tab", Rect2(34, 578, 883, 88), mint, func():
+	if editing:
+		tab_name.text = tab.title
+		amount.text = str(tab.amount)
+		day.text = str(tab.day)
+		note.text = tab.note
+	var error := S.label(card, "", Rect2(35, 610, 878, 62), 26, ink)
+	button(card, "Save tab", Rect2(34, 691, 883, 88), mint, func():
 		var name_text := tab_name.text.strip_edges()
-		if name_text.is_empty() or not amount.text.is_valid_int() or amount.text.to_int() < 1 or not day.text.is_valid_int() or day.text.to_int() not in range(1, 32):
+		var due_day := day.text.to_int()
+		if name_text.is_empty() or not amount.text.is_valid_int() or amount.text.to_int() < 1 or not day.text.is_valid_int() or due_day not in range(1, 32):
 			error.text = "Enter a name, a positive amount and a day from 1 to 31."
 			return
-		game.data.expenses.append(game.data.make_tab(name_text, amount.text.to_int(), day.text.to_int(), note.text.strip_edges()))
-		close_sub()
+		if editing:
+			if tab.day != due_day: tab.notice = due_day
+			tab.title = name_text
+			tab.amount = amount.text.to_int()
+			tab.day = due_day
+			tab.note = note.text.strip_edges()
+			detail(tab)
+		else:
+			game.data.expenses.append(game.data.make_tab(name_text, amount.text.to_int(), due_day, note.text.strip_edges()))
+			close_sub()
+		game.notice_stamp = ""
 		game.commit("restock", true)
-		toast("Store tab added", name_text)
 	, 31)
 
 func preview_next() -> void:
 	var next: Dictionary = game.upcoming()
+	if game.data.expenses.is_empty(): return
 	if next.is_empty(): next = game.data.expenses[0]
 	preview(next)
 
@@ -478,13 +670,13 @@ func preview(tab: Dictionary) -> void:
 	var clock := S.label(sample, "11:47", Rect2(0, 55, 824, 132), 110, ink)
 	clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var notice_day: int = tab.notice if tab.notice != tab.day else tab.day
-	var sample_date := S.label(sample, "DECEMBER %02d" % notice_day, Rect2(0, 176, 824, 57), 34, ink)
+	var sample_date := S.label(sample, "MONTHLY  /  DAY %02d" % notice_day, Rect2(0, 176, 824, 57), 34, ink)
 	sample_date.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var notification := panel(sample, Rect2(34, 276, 754, 166), surface, 32)
 	S.icon(notification, game.theme_pack.texture("ui/clipboard_icon.png"), Rect2(24, 48, 66, 66))
 	S.label(notification, "RUSH MART 24/7  ·  STORE REMINDER", Rect2(107, 12, 618, 46), 22, ink)
 	S.label(notification, tab.title, Rect2(107, 56, 618, 52), 32, ink)
-	S.label(notification, "%s C  ·  Due Dec %d" % [digits(tab.amount), tab.day], Rect2(107, 108, 618, 47), 27, ink)
+	S.label(notification, "%s C  ·  Monthly due day %d" % [digits(tab.amount), tab.day], Rect2(107, 108, 618, 47), 27, ink)
 	S.label(card, "Preview only  ·  Private notes never appear here", Rect2(76, 615, 798, 48), 23, ink)
 
 func toast(title: String, body: String) -> void:

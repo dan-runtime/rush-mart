@@ -53,6 +53,23 @@ func drag(id: int, at: Vector2) -> void:
 	event.position = at
 	root.push_input(event, true)
 
+func press(parent: Node, caption: String) -> void:
+	for child in parent.get_children():
+		if child is Button and child.text == caption:
+			if not child.disabled: click(child.get_global_rect().get_center())
+			else: expect(false, caption + " is disabled")
+			return
+	expect(false, "Button not found: " + caption)
+
+func claim_story() -> void:
+	var coins: int = game.data.coins
+	var xp: int = game.data.story_xp
+	var step: int = game.data.story_step
+	var reward: Array = game.story.QUESTS[step]
+	expect(game.hud.quest_badge.text == "CLAIM +%d C" % reward[1], "quest pill shows the exact reward")
+	click(game.hud.quest.get_global_rect().get_center())
+	expect(game.data.story_step == step + 1 and game.data.coins == coins + reward[1] and game.data.story_xp == xp + reward[2], "claim advances and pays Coins and XP")
+
 func connected_door(room: int, key: String, next: int) -> void:
 	var door: Rect2 = game.rooms[room].doorway(key)
 	click_world(door.get_center())
@@ -84,6 +101,28 @@ func run() -> void:
 	game.data = Save.new(false)
 	root.add_child(game)
 	await process_frame
+	expect(game.hud.is_overlay_open() and game.hud.dialogue_speaker.text == "Mina", "fresh save opens the prologue automatically")
+	await capture("prologue")
+	press(game.hud.dialogue_card, "Next  ›")
+	expect(game.hud.dialogue_speaker.text == "Mochi", "Next advances to the tabby portrait")
+	press(game.hud.dialogue_card, "Next  ›")
+	press(game.hud.dialogue_card, "Continue")
+	expect(game.data.story_pending == -1 and not game.hud.is_overlay_open(), "Continue records prologue completion")
+	click(game.hud.story_button.get_global_rect().get_center())
+	var journal_rows: Array = game.hud.sub_card.get_children().filter(func(n): return n is Panel)
+	expect(journal_rows.size() == 4 and journal_rows[1].get_children().any(func(n): return n is Button and n.disabled), "journal opens with later chapters locked")
+	await capture("journal")
+	press(journal_rows[0], "Replay")
+	expect(game.hud.dialogue_speaker.text == "Mina", "chapter one is replayable")
+	press(game.hud.dialogue_card, "Skip")
+	expect(game.data.story_step == 0 and game.data.story_pending == -1, "replay and skip do not reset story progress")
+	expect(game.rooms[0].props.has("sleeping_tabby"), "Mochi is present without buying the bench")
+	if DisplayServer.get_name() != "headless":
+		expect(game.sfx.music.playing and game.sfx.playback != null, "procedural café loop runs on its own player")
+		game.toggle_sound()
+		expect(not game.sfx.music.playing and game.sfx.playback == null, "mute stops the background stream")
+		game.toggle_sound()
+		expect(game.sfx.music.playing, "unmute resumes music")
 	expect(game.current_room == 1 and game.rooms[1].props.size() == 3, "the Main Mart begins with only the snack shelf, checkout and manager")
 	expect(not game.hud.is_overlay_open(), "no permanent bottom panel")
 	expect(game.data.expenses.size() == 9, "nine fictional clipboard tabs")
@@ -144,6 +183,7 @@ func run() -> void:
 	var tall: Vector2 = root.get_visible_rect().size
 	if DisplayServer.get_name() != "headless":
 		expect(tall.y > 2300 and is_equal_approx(tall.x, 1080.0), "19.5:9 extends vertical space without narrowing the scene")
+	expect(game.hud.quest.get_global_rect().end.y < 400, "the slim quest pill stays directly below the room switcher")
 	await capture("tall")
 	root.size = Vector2i(450, 800)
 	await process_frame
@@ -156,9 +196,27 @@ func run() -> void:
 		await process_frame
 	expect(not game.line.is_empty() and game.line[0].at_register, "a shopper browses, then walks to checkout")
 	if not game.line.is_empty():
+		var guest: Node = game.line[0]
+		var children := guest.get_child_count()
+		guest.say("hot_food")
+		expect(guest.get_child_count() == children + 1 and guest.get_child(-1) is Panel,
+			"customer chatter adds a nonblocking world bubble")
 		var at: Vector2 = game.line[0].bubble.get_global_rect().get_center()
 		click_world(at)
 		expect(game.data.customers_served == 1 and game.combo == 1, "the in-world coin bubble scans checkout")
+	var tip_at := Vector2(545, 1100)
+	var pocket: int = game.data.coins
+	game.drop_tip(tip_at)
+	click_world(tip_at)
+	click_world(tip_at)
+	expect(game.data.coins == pocket + 25, "a tappable tip pays 25 coins only once")
+	game.data.customers_served = 3
+	game.hud.update_live()
+	await capture("claim")
+	claim_story()
+	click(game.hud.quest.get_global_rect().get_center())
+	expect(game.hud.page == 0 and game.data.story_step == 1, "an unready quest guides without paying")
+	game.hud.close_page()
 	game.data.stock[0] = 0
 	game.update_stock()
 	var badge: Control = game.rooms[1].shelves[0].badge
@@ -167,6 +225,7 @@ func run() -> void:
 
 	game.data.coins = 10000
 	for i in game.DECOR.size(): game.buy_decor(i)
+	claim_story()
 	for i in game.STAFF.size():
 		game.buy_staff(i)
 		game.buy_staff(i)
@@ -187,6 +246,9 @@ func run() -> void:
 	connected_door(1, "automatic_entrance", 0)
 	coins = game.data.coins
 	expect(hit_art(0, "sleeping_tabby") and game.data.coins == coins + 25, "tapping the cat pays a bonus")
+	claim_story()
+	expect(game.hud.dialogue_speaker.text == "Night-Shift Nurse" and game.story.chapter() == 1, "finishing chapter one unlocks the Nurse scene")
+	press(game.hud.dialogue_card, "Skip")
 	await capture("street")
 	connected_door(0, "automatic_entrance", 1)
 	connected_door(1, "ramen_passage", 2)
@@ -218,6 +280,19 @@ func run() -> void:
 		game.pick_ingredient(0)
 		game.pick_ingredient(1)
 	expect(game.data.recipes.size() == 4, "matching pairs unlock all four recipes")
+	game.hud.close_page()
+	claim_story()
+	claim_story()
+	claim_story()
+	expect(game.story.chapter() == 2 and game.hud.dialogue_speaker.text == "Leo", "chapter three opens with Leo")
+	press(game.hud.dialogue_card, "Skip")
+	claim_story()
+	game.data.customers_served = maxi(game.data.customers_served, 15)
+	game.hud.update_live()
+	claim_story()
+	expect(game.story.chapter() == 3 and game.hud.dialogue_speaker.text == "Food Blogger Claire", "chapter four opens with Claire")
+	press(game.hud.dialogue_card, "Skip")
+	expect(not game.story.ready(), "the last chapter needs a settled tab")
 	await process_frame
 	await capture("research")
 	game.hud.open_page(3)
@@ -250,15 +325,69 @@ func run() -> void:
 	game.settle(lease)
 	game.settle(lease)
 	expect(lease.settled and game.fever == 15.0 and game.data.coins == coins + 500 and game.data.crates == crates + 3, "settling once starts 15 seconds of Fever and grants all rewards")
+	expect(game.hud.dialogue_speaker.text == "Mina" and game.hud.dialogue_lines.size() == 1, "settling triggers Mina's one-bubble cheer")
+	press(game.hud.dialogue_card, "Continue")
+	var added: Dictionary = game.data.expenses.back()
+	game.hud.detail(added)
+	press(game.hud.sub_card, "Edit")
+	fields = game.hud.sub_card.get_children().filter(func(n): return n is LineEdit)
+	expect(fields[0].text == added.title and fields[3].secret and fields[3].text == added.note, "Edit prefills all fields and masks the private note")
+	fields[0].text = "Shelf Labels"
+	fields[1].text = "225"
+	fields[2].text = "32"
+	fields[3].text = "Check the drawer"
+	press(game.hud.sub_card, "Save tab")
+	expect(added.amount == 130 and game.hud.sub_card.get_children().any(func(n): return n is Label and n.text.begins_with("Enter a name")), "invalid monthly days do not change the tab")
+	fields[2].text = "31"
+	press(game.hud.sub_card, "Save tab")
+	expect(added.title == "Shelf Labels" and added.amount == 225 and added.day == 31 and added.notice == 31 and added.note == "Check the drawer", "editing updates all four Clipboard fields")
+	press(game.hud.sub_card, "Edit")
+	await capture("clipboard-edit")
+	press(game.hud.sub_card, "Close")
+	game.hud.detail(added)
+	press(game.hud.sub_card, "Delete")
+	press(game.hud.sub_card, "Keep tab")
+	expect(game.data.expenses.size() == 10, "deletion can be canceled")
+	press(game.hud.sub_card, "Delete")
+	press(game.hud.sub_card, "Delete tab")
+	expect(game.data.expenses.size() == 9 and not game.data.expenses.has(added), "confirmed deletion removes only the chosen tab")
+	game.hud.close_page()
+	claim_story()
+	claim_story()
+	expect(game.story.complete() and game.hud.dialogue_speaker.text == "Mina", "Gold Rank awards the final quest and epilogue")
+	press(game.hud.dialogue_card, "Skip")
+	var now := int(Time.get_unix_time_from_system())
+	coins = game.data.coins
+	game.accrue_offline(now - 59, now)
+	expect(game.data.coins == coins, "offline income starts at 60 seconds")
+	var ratings: Vector3i = game.pillars()
+	game.accrue_offline(now - 60, now)
+	expect(game.data.coins == coins + floori((ratings.x + ratings.y) / 5.0), "one minute scales with Facility and Service")
+	game.acknowledge_offline()
+	coins = game.data.coins
+	game.accrue_offline(now - 40000, now)
+	var idle_pay := floori(480.0 * (ratings.x + ratings.y) / 5.0)
+	expect(game.data.offline_seconds == 28800 and game.data.coins == coins + idle_pay, "offline earnings are capped at eight hours")
+	game.offer_offline()
+	expect(game.hud.resume_modal, "the credited earnings are summarized in Welcome Back")
+	await capture("welcome-back")
+	press(game.hud.sub_card, "Back to the mart")
+	expect(game.data.coins == coins + idle_pay and game.data.offline_coins == 0, "dismissing the receipt does not re-award earnings")
 	var restored := Save.new(false)
 	restored.restore({"coins": game.data.coins, "decor": game.data.decor, "staff": game.data.staff,
 		"stock": game.data.stock, "board": game.data.board, "crates": game.data.crates,
 		"recipes": game.data.recipes, "expenses": game.data.expenses, "crate_ready": game.data.crate_ready})
-	expect(restored.expenses.size() == 10 and restored.expenses[8].settled and restored.recipes.size() == 4 and
+	expect(restored.expenses.size() == 9 and restored.expenses[8].settled and restored.recipes.size() == 4 and
 		restored.decor.count(true) == 13 and restored.crate_ready.has("token_crate_1"), "clipboard, fixtures, R&D and crate cooldown round-trip")
 	var temp_save := "user://cozy_qa_%s.json" % Time.get_ticks_usec()
 	var written := Save.new(true, temp_save)
 	written.coins = game.data.coins
+	written.expenses = []
+	written.story_step = game.data.story_step
+	written.story_xp = game.data.story_xp
+	written.story_pending = -1
+	written.mochi_petted = true
+	written.tabs_ever_settled = 1
 	written.save()
 	written.coins += 17
 	written.save()
@@ -266,6 +395,16 @@ func run() -> void:
 	written.save()
 	var read_back := Save.new(true, temp_save)
 	expect(read_back.coins == game.data.coins + 38, "three filesystem saves rotate and reload correctly")
+	expect(read_back.expenses.is_empty(), "deleting even the last default tab survives reload")
+	expect(read_back.story_step == 10 and read_back.story_xp == game.data.story_xp and read_back.story_pending == -1
+		and read_back.mochi_petted and read_back.tabs_ever_settled == 1 and read_back.last_played_unix > 0, "story, timestamps and progress milestones persist")
+	var resumed: Node = Main.instantiate()
+	resumed.data = Save.new(false)
+	resumed.data.restore({"last_played_unix": int(Time.get_unix_time_from_system()) - 60, "story_pending": -1})
+	root.add_child(resumed)
+	expect(resumed.data.coins >= 152 and resumed.hud.resume_modal, "booting a returning save credits idle earnings and opens Welcome Back")
+	resumed.sfx.set_enabled(false)
+	resumed.queue_free()
 	var payload: Variant = JSON.parse_string(FileAccess.get_file_as_string(temp_save))
 	expect(payload is Dictionary and not payload.has("theme"), "gameplay save never stores theme selection")
 	var user_dir := DirAccess.open("user://")
@@ -273,7 +412,7 @@ func run() -> void:
 		if user_dir.file_exists(temp_save.get_file() + suffix): user_dir.remove(temp_save.get_file() + suffix)
 	game.hud.close_page()
 	game.set_process(false)
-	game.sfx.stop()
+	game.sfx.set_enabled(false)
 	if DisplayServer.get_name() != "headless":
 		# Let the audio mix thread release the last short cue before teardown.
 		await create_timer(0.30, true, false, true).timeout

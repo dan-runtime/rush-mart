@@ -1,46 +1,53 @@
 extends Node2D
-const Style := preload("res://scripts/MartStyle.gd")
 
+const Style := preload("res://scripts/MartStyle.gd")
+const Art := preload("res://scripts/MartArt.gd")
 var avatar := Sprite2D.new()
 var bubble: Panel
+var picture: TextureRect
 var motion: Tween
 var steps: Tween
-var speed := 205.0
+var speed := 108.0
 var vip := false
-var item := 0
+var station := 0
 var at_register := false
+var order: Texture2D
 
-func setup(texture: Texture2D, order: Texture2D, premium: bool) -> void:
+func setup(texture: Texture2D, food: Texture2D, premium := false, flipped := false) -> void:
 	vip = premium
+	order = food
 	add_child(avatar)
 	avatar.texture = texture
 	avatar.centered = false
 	avatar.offset = -Vector2(194, 406)
-	avatar.scale = Vector2.ONE * 0.44
-	bubble = Style.panel(self, Rect2(4, -229, 78, 65), Color("#fff1da"), 20)
+	avatar.scale = Vector2(-0.44 if flipped else 0.44, 0.44)
+	bubble = Style.panel(self, Rect2(-25, -200, 50, 42), Color("#fff2da"), 14)
+	bubble.z_index = 1
 	var tail := Polygon2D.new()
-	tail.polygon = PackedVector2Array([Vector2(18, 60), Vector2(38, 60), Vector2(23, 77)])
-	tail.color = Color("#fff1da")
+	tail.polygon = PackedVector2Array([Vector2(17, 38), Vector2(32, 38), Vector2(23, 49)])
+	tail.color = Color("#fff2da")
 	bubble.add_child(tail)
-	Style.icon(bubble, order, Rect2(12, 6, 54, 50))
+	picture = Style.icon(bubble, order, Rect2(7, 2, 36, 36))
+	bubble.hide()
+
+func show_checkout(first: bool) -> void:
+	picture.texture = Art.texture("res://assets/ui/coin_icon.png") if first else order
+	bubble.modulate = Color.WHITE if first else Color("#e5dad4")
+	bubble.show()
 
 func walk(points: Array, done: Callable) -> void:
 	if motion: motion.kill()
 	if steps: steps.kill()
-	at_register = false
 	steps = create_tween().set_loops()
-	steps.tween_property(avatar, "position:y", -5.0, 0.13).set_trans(Tween.TRANS_SINE)
-	steps.parallel().tween_property(avatar, "scale", Vector2(0.43, 0.45), 0.13)
-	steps.tween_property(avatar, "position:y", 0.0, 0.13).set_trans(Tween.TRANS_SINE)
-	steps.parallel().tween_property(avatar, "scale", Vector2.ONE * 0.44, 0.13)
+	steps.tween_property(avatar, "position:y", -4.0, 0.15).set_trans(Tween.TRANS_SINE)
+	steps.tween_property(avatar, "position:y", 0.0, 0.15).set_trans(Tween.TRANS_SINE)
 	motion = create_tween()
 	var origin := position
 	for target: Vector2 in points:
-		motion.tween_property(self, "position", target, maxf(0.01, origin.distance_to(target) / speed))
+		motion.tween_property(self, "position", target, maxf(0.025, origin.distance_to(target) / speed))
 		origin = target
 	motion.tween_callback(func():
 		steps.kill()
 		avatar.position = Vector2.ZERO
-		avatar.scale = Vector2.ONE * 0.44
 		if done.is_valid(): done.call()
 	)

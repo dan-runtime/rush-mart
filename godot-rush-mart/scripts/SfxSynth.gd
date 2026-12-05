@@ -6,6 +6,8 @@ var clock := 0.0
 const RATE := 22050.0
 
 func _ready() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	var generator := AudioStreamGenerator.new()
 	generator.mix_rate = RATE
 	generator.buffer_length = 0.12
@@ -15,7 +17,14 @@ func _ready() -> void:
 	play()
 	playback = get_stream_playback()
 
+func _exit_tree() -> void:
+	if playback != null:
+		stop()
+		playback = null
+
 func cue(kind: String) -> void:
+	if playback == null:
+		return
 	var notes: Array
 	match kind:
 		"scan": notes = [[0, 1640, 0.085], [0.095, 1120, 0.09], [0.16, 1680, 0.17]]

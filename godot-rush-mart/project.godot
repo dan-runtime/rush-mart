@@ -10,12 +10,16 @@ window/size/viewport_width=1080
 window/size/viewport_height=1920
 window/size/window_width_override=450
 window/size/window_height_override=800
+window/size/mode=3
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=1
 
+[input_devices]
+pointing/emulate_mouse_from_touch=true
+
 [rendering]
-2d/snap/snap_2d_transforms_to_pixel=true
+2d/snap/snap_2d_transforms_to_pixel=false
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
-environment/defaults/default_clear_color=Color(0.065, 0.055, 0.105, 1)
+environment/defaults/default_clear_color=Color(0.43, 0.29, 0.30, 1)

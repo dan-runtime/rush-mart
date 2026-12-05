@@ -1,54 +1,70 @@
 extends RefCounted
 
-const PATH := "user://rush_mart_save.json"
-const CATALOG := [
-	["Turbo Barcode Scanner", 180], ["Siopao & Hotdog Steamer", 280],
-	["Slurpee Freeze Machine", 400], ["Part-Time Cashier Helper", 550],
-	["Auto-Restock Cart", 700], ["Neon 24/7 Storefront", 900]
-]
+const PATH := "user://rush_mart_v2_save.json"
 const TABS := [
-	["Store Power & Coolers", 5000, 7, "Monthly power allocation."],
-	["POS & Store Wi-Fi", 1699, 8, "Connectivity allocation."],
-	["Supplier Tab #1 (Snacks)", 250, 18, "Small supplier installment."],
-	["Express Restock A", 100, 23, "First of two entries today."],
-	["Express Restock B", 40, 23, "Second of two entries today."],
-	["Supplier Tab #3 (Drinks)", 140, 27, "Beverage supplier installment."],
-	["Store Expansion Loan", 5000, 28, "Monthly expansion installment."],
-	["Supplier Tab #4 (Coffee)", 70, 30, "Coffee supplier installment."],
-	["Store Space Lease", 10000, 31, "Reserve space costs on Dec 26."]
+	["Store Power & Coolers", 5000, 7, "Keep the cold aisle running."],
+	["POS & Store Wi-Fi", 1699, 8, "For the register and the shop connection."],
+	["Supplier Tab #1", 250, 18, "Set aside the snack delivery allotment."],
+	["Express Restock A", 100, 23, "First of two restock tabs today."],
+	["Express Restock B", 40, 23, "Second of two restock tabs today."],
+	["Supplier Tab #3", 140, 27, "For the drinks delivery."],
+	["Store Expansion Loan", 5000, 28, "Check the expansion reserve."],
+	["Supplier Tab #4", 70, 30, "For the coffee delivery."],
+	["Store Space Lease", 10000, 31, "Set aside the space costs on Dec 26."]
 ]
+
 var coins := 150
-var level := 1
-var xp := 0
 var customers_served := 0
-var upgrades := [0, 0, 0, 0, 0, 0]
-var expenses: Array = []
+var decor := [false, false, false, false, false, false, false, false]
+var staff := [0, 0, 0, 0]
+var stock := [6, 6, 6, 6, 6]
 var sound_enabled := true
+var expenses: Array = []
+var board := ["", "", "", "", "", "", "", "", "", "", "", ""]
+var bag: Array = []
+var parts := {}
+var recipes: Array = []
+var crates := 3
+var cafe_rating := 0
+var persist := true
 
 func make_tab(title: String, amount: int, day: int, note: String) -> Dictionary:
 	return {"title": title, "amount": amount, "day": day, "note": note, "settled": false, "notice": day}
 
-func _init() -> void:
+func _init(load_disk := true) -> void:
+	persist = load_disk
 	for row in TABS:
 		expenses.append(make_tab(row[0], row[1], row[2], row[3]))
 	expenses.back()["notice"] = 26
-	var data: Variant
-	for candidate in [PATH, PATH + ".bak"]:
-		if FileAccess.file_exists(candidate):
-			data = JSON.parse_string(FileAccess.get_file_as_string(candidate))
-			if data is Dictionary:
-				break
-	if not data is Dictionary:
+	if not persist:
 		return
+	for candidate in [PATH, PATH + ".bak"]:
+		if not FileAccess.file_exists(candidate):
+			continue
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(candidate))
+		if parsed is Dictionary:
+			restore(parsed)
+			break
+
+func restore(data: Dictionary) -> void:
 	coins = maxi(0, int(data.get("coins", coins)))
-	level = maxi(1, int(data.get("level", level)))
-	xp = maxi(0, int(data.get("xp", xp)))
 	customers_served = maxi(0, int(data.get("customers_served", 0)))
 	sound_enabled = bool(data.get("sound_enabled", true))
-	var saved: Variant = data.get("upgrades", [])
-	if saved is Array:
-		for i in mini(saved.size(), upgrades.size()):
-			upgrades[i] = clampi(int(saved[i]), 0, 20)
+	crates = maxi(0, int(data.get("crates", 3)))
+	cafe_rating = clampi(int(data.get("cafe_rating", 0)), 0, 15)
+	for key in ["decor", "staff", "stock", "board"]:
+		var incoming: Variant = data.get(key)
+		var current: Array = get(key)
+		if incoming is Array and incoming.size() == current.size():
+			for i in current.size():
+				match key:
+					"decor": current[i] = bool(incoming[i])
+					"staff": current[i] = clampi(int(incoming[i]), 0, 3)
+					"stock": current[i] = clampi(int(incoming[i]), 0, 12)
+					"board": current[i] = str(incoming[i])
+	if data.get("bag") is Array: bag = data.bag
+	if data.get("parts") is Dictionary: parts = data.parts
+	if data.get("recipes") is Array: recipes = data.recipes
 	var rows: Variant = data.get("expenses")
 	if rows is Array:
 		var loaded := []
@@ -58,21 +74,23 @@ func _init() -> void:
 				tab.settled = bool(row.get("settled", false))
 				tab.notice = clampi(int(row.get("notice", tab.day)), 1, tab.day)
 				loaded.append(tab)
-		if not loaded.is_empty():
+		if loaded.size() >= TABS.size():
 			expenses = loaded
 
 func save() -> void:
+	if not persist: return
 	var file := FileAccess.open(PATH + ".tmp", FileAccess.WRITE)
 	if file == null:
 		push_warning("Store save is unavailable.")
 		return
-	file.store_string(JSON.stringify({"coins": coins, "level": level, "xp": xp,
-		"customers_served": customers_served, "upgrades": upgrades, "expenses": expenses,
-		"sound_enabled": sound_enabled}))
+	file.store_string(JSON.stringify({"coins": coins, "customers_served": customers_served,
+		"decor": decor, "staff": staff, "stock": stock, "sound_enabled": sound_enabled,
+		"expenses": expenses, "board": board, "bag": bag, "parts": parts, "recipes": recipes,
+		"crates": crates, "cafe_rating": cafe_rating}))
 	file.flush()
-	var error := file.get_error()
+	var err := file.get_error()
 	file.close()
-	if error != OK:
+	if err != OK:
 		push_warning("Store save could not be written.")
 		return
 	var dir := DirAccess.open("user://")

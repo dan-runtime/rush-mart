@@ -393,8 +393,10 @@ export const StoreCanvas: React.FC<StoreCanvasProps> = ({
         c.walkPhase += 0.18;
 
         if (c.state === 'queuing') {
-          c.targetX = 274 - qIndex * 24;
-          c.targetY = 198 + (qIndex % 2) * 4;
+          const row = Math.floor(qIndex / 4);
+          const col = qIndex % 4;
+          c.targetX = 274 - col * 24;
+          c.targetY = 194 + row * 28;
           qIndex += 1;
         }
 
@@ -482,21 +484,23 @@ export const StoreCanvas: React.FC<StoreCanvasProps> = ({
       ctx.fillStyle = '#FF4D6D';
       ctx.fillRect(0, 37.5, W, 2.5);
 
-      // Neon 24/7 Sign on wall
-      const signFlicker = p.powerUrgent && Math.sin(sim.time * 14) > 0.65;
-      ctx.font = '700 11px "Space Grotesk", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = signFlicker ? '#475569' : '#00E5A3';
-      ctx.shadowColor = signFlicker ? 'transparent' : '#00E5A3';
-      ctx.shadowBlur = 10;
-      ctx.fillText('★  RUSH MART 24/7  ★', W / 2, 21);
-      ctx.shadowBlur = 0;
+      // Neon 24/7 Sign on wall (hidden when Fever pill occupies header)
+      if (!p.feverActive) {
+        const signFlicker = p.powerUrgent && Math.sin(sim.time * 14) > 0.65;
+        ctx.font = '700 11px "Space Grotesk", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = signFlicker ? '#475569' : '#00E5A3';
+        ctx.shadowColor = signFlicker ? 'transparent' : '#00E5A3';
+        ctx.shadowBlur = 10;
+        ctx.fillText('★  RUSH MART 24/7  ★', W / 2, 21);
+        ctx.shadowBlur = 0;
+      }
 
       // Entrance Sliding Glass Doors (bottom-left)
       ctx.fillStyle = '#0B111C';
-      ctx.fillRect(28, H - 8, 60, 8);
+      ctx.fillRect(28, H - 10, 60, 8);
       ctx.fillStyle = 'rgba(56, 189, 248, 0.55)';
-      ctx.fillRect(32, H - 5, 52, 3);
+      ctx.fillRect(32, H - 7, 52, 3);
 
       // 3. Draw Interactive Stations (Cooler, Hot Bar, Snacks)
       sim.stations.forEach((st) => {

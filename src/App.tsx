@@ -259,7 +259,7 @@ export function App() {
       </div>
 
       {/* Mobile Device Shell */}
-      <div className="relative z-10 w-full sm:w-[412px] h-screen sm:h-[min(832px,calc(100vh-52px))] bg-[#0B101A] sm:rounded-[40px] sm:border-[6px] sm:border-[#1E2634] sm:shadow-[0_28px_90px_rgba(0,0,0,0.85),0_0_0_1px_rgba(255,255,255,0.06)] flex flex-col overflow-hidden">
+      <div className="relative z-10 w-full sm:w-[412px] h-screen sm:h-[min(812px,calc(100vh-64px))] bg-[#0B101A] sm:rounded-[40px] sm:border-[6px] sm:border-[#1E2634] sm:shadow-[0_28px_90px_rgba(0,0,0,0.85),0_0_0_1px_rgba(255,255,255,0.06)] flex flex-col overflow-hidden">
         {/* Simulated Mobile Status Bar */}
         <div className="hidden sm:flex items-center justify-between px-7 pt-2 pb-1 bg-[#090D16] text-[11px] font-mono-num font-bold text-white/80 select-none">
           <span>9:41</span>

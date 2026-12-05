@@ -1,0 +1,22 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/MainStore.gd" id="1_main"]
+[ext_resource type="Texture2D" path="res://assets/room/store_shell.png" id="2_room"]
+
+[node name="MainStore" type="Node2D"]
+script = ExtResource("1_main")
+
+[node name="Diorama" type="Node2D" parent="."]
+position = Vector2(0, 90)
+
+[node name="StoreShell" type="Sprite2D" parent="Diorama"]
+texture = ExtResource("2_room")
+centered = false
+
+[node name="ActorsAndProps" type="Node2D" parent="Diorama"]
+y_sort_enabled = true
+
+[node name="Interface" type="Control" parent="."]
+offset_right = 1080.0
+offset_bottom = 1920.0
+mouse_filter = 2

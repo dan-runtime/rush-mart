@@ -1,32 +1,33 @@
-export type ContractCategory = 'base' | 'weapon' | 'gadget';
-export type TabId = 'armory' | 'radar' | 'alerts';
+export type StoreTabId = 'store' | 'upgrades' | 'clipboard';
+export type ExpenseCategory = 'utility' | 'lease' | 'supplier' | 'loan';
 
-export interface GearContract {
+export interface StoreExpense {
   id: string;
-  gameName: string;
+  title: string;
   subtitle: string;
-  category: ContractCategory;
-  goldCost: number;
-  dueDateLabel: string; // e.g. "Dec 7"
-  dueDay: number; // Day of month (1-31)
-  daysLeft: number; // Days from current date (Dec 5)
-  cleared: boolean;
+  category: ExpenseCategory;
+  amount: number;
+  dueDateLabel: string;
+  dueDay: number;
+  daysLeft: number;
+  paid: boolean;
   accentColor: string;
-  weaponPower: number; // Bonus DPS in the 2D canvas game
-  earlyScrollDays?: number; // e.g. 5 days before due date for Lease Scroll
-  privateHint: string; // Hidden behind press-and-hold "Decode" only
+  earlyNoticeDay?: number;
+  privateHint: string;
+}
+
+export interface StoreUpgrade {
+  id: string;
+  name: string;
+  description: string;
+  baseCost: number;
+  level: number;
+  maxLevel: number;
+  icon: 'scanner' | 'steamer' | 'slurpee' | 'cashier' | 'restocker' | 'neon';
 }
 
 export interface StealthAlert {
   id: string;
-  title: string;
   body: string;
   timeAgo: string;
-  tag: 'urgent' | 'double' | 'scroll' | 'weapon' | 'cleared';
-}
-
-export interface ArenaOverdriveEvent {
-  id: number;
-  label: string;
-  color: string;
 }

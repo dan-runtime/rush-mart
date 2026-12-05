@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/main.tsx","./src/types.ts","./src/components/addcontractmodal.tsx","./src/components/contractdetailmodal.tsx","./src/components/cyberarenacanvas.tsx","./src/data/contractsdata.ts","./src/utils/soundfx.ts"],"version":"5.8.3"}
+{"root":["./src/app.tsx","./src/main.tsx","./src/types.ts","./src/components/addexpensemodal.tsx","./src/components/expensedetailmodal.tsx","./src/components/storecanvas.tsx","./src/data/storedata.ts","./src/utils/soundfx.ts"],"version":"5.8.3"}

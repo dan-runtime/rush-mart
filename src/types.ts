@@ -1,62 +1,32 @@
-export type StealthMode = 'game' | 'ledger';
-export type StrategyMode = 'quick-clear' | 'heat-sweep';
-export type TabId = 'hq' | 'missions' | 'map' | 'vault';
+export type ContractCategory = 'base' | 'weapon' | 'gadget';
+export type TabId = 'armory' | 'radar' | 'alerts';
 
-export interface VaultTarget {
+export interface GearContract {
   id: string;
-  codename: string;
-  realName: string;
-  category: 'card' | 'loan' | 'bnpl';
-  maxHp: number; // Original balance
-  currentHp: number; // Current balance
-  apr: number; // Annual percentage rate (Heat)
-  minDue: number; // Minimum monthly payment
-  dueInHours: number; // Security timer countdown
+  gameName: string;
+  subtitle: string;
+  category: ContractCategory;
+  goldCost: number;
+  dueDateLabel: string; // e.g. "Dec 7"
+  dueDay: number; // Day of month (1-31)
+  daysLeft: number; // Days from current date (Dec 5)
+  cleared: boolean;
   accentColor: string;
+  weaponPower: number; // Bonus DPS in the 2D canvas game
+  earlyScrollDays?: number; // e.g. 5 days before due date for Lease Scroll
+  privateHint: string; // Hidden behind press-and-hold "Decode" only
 }
 
-export interface SecurityMission {
+export interface StealthAlert {
   id: string;
-  codename: string;
-  realName: string;
-  amount: number;
-  dueInHours: number;
-  xpReward: number;
-  disarmed: boolean;
-  linkedVaultId?: string;
-}
-
-export interface TrophyVaultItem {
-  id: string;
-  codename: string;
-  realName: string;
-  originalHp: number;
-  clearedDate: string;
-  heatAvoided: number; // Interest saved
-  xpEarned: number;
-}
-
-export interface ActivityLogItem {
-  id: string;
-  type: 'strike' | 'crit' | 'energy' | 'crack' | 'disarm';
-  gameText: string;
-  ledgerText: string;
-  amount: number;
-  xp: number;
-  timestamp: string;
-}
-
-export interface StealthNotification {
-  id: string;
-  tag: 'due' | 'payday' | 'energy' | 'cleared';
   title: string;
   body: string;
   timeAgo: string;
+  tag: 'urgent' | 'double' | 'scroll' | 'weapon' | 'cleared';
 }
 
-export interface FloatingDamage {
-  id: string;
-  amount: number;
-  isCrit: boolean;
-  isCrack?: boolean;
+export interface ArenaOverdriveEvent {
+  id: number;
+  label: string;
+  color: string;
 }

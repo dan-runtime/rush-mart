@@ -121,7 +121,8 @@ export const CyberArenaCanvas: React.FC<CyberArenaCanvasProps> = ({
     sim.screenShake = 12;
     playVaultCrack(propsRef.current.soundEnabled);
 
-    // Vaporize all enemies on screen
+    // Clear stale floating text & vaporize all enemies on screen
+    sim.floats = [];
     sim.enemies.forEach((e) => {
       for (let i = 0; i < 14; i++) {
         const angle = Math.random() * Math.PI * 2;
@@ -137,13 +138,6 @@ export const CyberArenaCanvas: React.FC<CyberArenaCanvasProps> = ({
           size: 2.5 + Math.random() * 3,
         });
       }
-      sim.floats.push({
-        x: e.x,
-        y: e.y - 12,
-        text: 'OVERDRIVE!',
-        color: '#FFB800',
-        life: 1,
-      });
     });
     sim.enemies = [];
     setBannerText(overdriveEvent.label);
@@ -395,15 +389,17 @@ export const CyberArenaCanvas: React.FC<CyberArenaCanvasProps> = ({
 
         // Bounce back slightly if reaching base shield
         if (e.x < 112) {
-          e.x = 135;
-          sim.screenShake = 4;
-          sim.floats.push({
-            x: 108,
-            y: e.y - 10,
-            text: 'SHIELD!',
-            color: '#38BDF8',
-            life: 0.9,
-          });
+          e.x = 148 + Math.random() * 18;
+          sim.screenShake = 3;
+          if (!sim.floats.some((f) => f.text === 'SHIELD!')) {
+            sim.floats.push({
+              x: 108,
+              y: 120,
+              text: 'SHIELD!',
+              color: '#38BDF8',
+              life: 0.75,
+            });
+          }
         }
       }
 

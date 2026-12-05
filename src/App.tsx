@@ -189,33 +189,33 @@ export function App() {
       <div className="hidden sm:block pointer-events-none absolute top-1/4 left-1/2 -translate-x-1/2 w-[580px] h-[580px] rounded-full bg-[#00E5A3]/7 blur-[130px]" />
 
       {/* Desktop Preview Toolbar */}
-      <div className="hidden sm:flex items-center justify-between w-full max-w-[420px] mb-3 px-1 relative z-10">
-        <div className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-[#00E5A3] animate-pulse" />
-          <span className="text-xs font-mono-num font-semibold text-[#8B949E]">
-            PAYDAY RUSH 2D // STEALTH EDITION
+      <div className="hidden sm:flex items-center justify-between w-full max-w-[420px] mb-2 px-1 relative z-10 shrink-0">
+        <div className="flex items-center gap-2 whitespace-nowrap">
+          <span className="w-2 h-2 rounded-full bg-[#00E5A3] animate-pulse shrink-0" />
+          <span className="text-[11px] font-mono-num font-semibold text-[#8B949E]">
+            PAYDAY RUSH 2D // STEALTH
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => setActiveToast(STEALTH_ALERTS[0])}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#141A24] hover:bg-[#1C2432] border border-white/10 text-[11px] font-medium text-[#FFB800] cursor-pointer"
+            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#141A24] hover:bg-[#1C2432] border border-white/10 text-[11px] font-medium text-[#FFB800] cursor-pointer whitespace-nowrap"
           >
-            <BellRing className="w-3 h-3" />
+            <BellRing className="w-3 h-3 shrink-0" />
             <span>Test Alert</span>
           </button>
           <button
             onClick={handleReset}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#141A24] hover:bg-[#1C2432] border border-white/10 text-[11px] font-medium text-[#8B949E] hover:text-white cursor-pointer"
+            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#141A24] hover:bg-[#1C2432] border border-white/10 text-[11px] font-medium text-[#8B949E] hover:text-white cursor-pointer whitespace-nowrap"
           >
-            <RotateCcw className="w-3 h-3" />
+            <RotateCcw className="w-3 h-3 shrink-0" />
             <span>Reset</span>
           </button>
         </div>
       </div>
 
       {/* Mobile Device Shell */}
-      <div className="relative z-10 w-full sm:w-[412px] h-screen sm:h-[852px] bg-tactical-grid sm:rounded-[44px] sm:border-[6px] sm:border-[#1E2634] sm:shadow-[0_28px_90px_rgba(0,0,0,0.85),0_0_0_1px_rgba(255,255,255,0.06)] flex flex-col overflow-hidden">
+      <div className="relative z-10 w-full sm:w-[412px] h-screen sm:h-[min(820px,calc(100vh-56px))] bg-tactical-grid sm:rounded-[40px] sm:border-[6px] sm:border-[#1E2634] sm:shadow-[0_28px_90px_rgba(0,0,0,0.85),0_0_0_1px_rgba(255,255,255,0.06)] flex flex-col overflow-hidden">
         {/* Simulated Mobile Status Bar */}
         <div className="hidden sm:flex items-center justify-between px-7 pt-2.5 pb-1 bg-[#070B14] text-[11px] font-mono-num font-bold text-white/80 select-none">
           <span>9:41</span>
@@ -230,7 +230,7 @@ export function App() {
         {/* Simulated Stealth Lock-Screen Toast */}
         {activeToast && (
           <div className="absolute top-3 left-3 right-3 z-50 animate-toast-drop">
-            <div className="bg-[#121824]/95 backdrop-blur-xl border border-white/15 rounded-2xl p-3 shadow-[0_14px_40px_rgba(0,0,0,0.75)]">
+            <div className="bg-[#0F1520] border border-white/20 rounded-2xl p-3 shadow-[0_18px_48px_rgba(0,0,0,0.9)]">
               <div className="flex items-start gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#00E5A3] to-[#00996B] flex items-center justify-center shrink-0 mt-0.5">
                   <Shield className="w-4 h-4 text-[#080B10]" />

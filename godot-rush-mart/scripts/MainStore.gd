@@ -7,6 +7,10 @@ const Customer := preload("res://scripts/CustomerActor.gd")
 const Stage := preload("res://scripts/RoomStage.gd")
 const UI := preload("res://scripts/StoreUI.gd")
 const Themes := preload("res://scripts/ThemeManager.gd")
+const Menu := preload("res://scripts/MenuManager.gd")
+const Codex := preload("res://scripts/CodexManager.gd")
+const Gacha := preload("res://scripts/GachaManager.gd")
+const Events := preload("res://scripts/EventsManager.gd")
 const ROOM_NAMES := ["Street", "Main Mart", "Ramen", "Backroom"]
 const DECOR := [
 	["3-Door Chiller", 145, "Chilled drinks and another stop on the shopping route.", 1],
@@ -54,6 +58,10 @@ const MAX_ZOOM := 1.45
 var theme_pack := Themes.new()
 var data := Save.new()
 var story := Story.new(self)
+var menu := Menu.new(self)
+var codex := Codex.new(self)
+var gacha := Gacha.new(self)
+var events := Events.new(self)
 var tip_coins: Array[Sprite2D] = []
 var heartbeat := 0.0
 var last_active_unix := 0
@@ -201,6 +209,8 @@ func reset_save() -> bool:
 	last_active_unix = int(Time.get_unix_time_from_system())
 	notice_stamp = ""
 	sfx.set_enabled(data.sound_enabled)
+	sfx.set_fever_tempo(false)
+	events.reset()
 	visit(1)
 	update_stock()
 	story.resume()
@@ -387,8 +397,9 @@ func tap_world(at: Vector2) -> void:
 				tip_coins.erase(coin)
 				coin.hide()
 				coin.queue_free()
-				data.coins += 25
-				rooms[1].popup(at - Vector2(0, 80), "+25 C")
+				var tip_val := roundi(25.0 * gacha.tip_multiplier())
+				data.coins += tip_val
+				rooms[1].popup(at - Vector2(0, 80), "+%d C" % tip_val)
 				commit("tip")
 				return
 	rooms[current_room].hit(at)
@@ -432,6 +443,8 @@ func _process(delta: float) -> void:
 	var pointer := get_viewport().get_mouse_position()
 	rooms[current_room].hover(get_global_mouse_position(), elapsed, not dragging and fingers.is_empty() and not hud.blocks_world(pointer))
 	fever = maxf(0, fever - delta)
+	sfx.set_fever_tempo(fever > 0.0)
+	events.tick(delta)
 	combo_wait = maxf(0, combo_wait - delta)
 	if combo_wait == 0: combo = 0
 	cat_wait = maxf(0, cat_wait - delta)
@@ -470,13 +483,16 @@ func spawn_shopper() -> void:
 		spawn_wait = 1.0
 		return
 	var index: int = in_stock.pick_random()
+	var reg: Dictionary = codex.pick_visitor()
+	var menu_item: Dictionary = menu.item_for_station(index)
 	var c := Customer.new()
 	stage.actors.add_child(c)
 	c.station = index
-	var premium := randf() < (0.62 if fever > 0 else 0.12)
-	var key := "customer_vip" if premium else "customer_%d" % randi_range(1, 3)
-	c.setup(theme_pack, key, ORDER_ART[index], premium, randf() < 0.4)
-	c.speed = 405 if fever > 0 else 335
+	c.menu_item_id = menu_item.id
+	var premium: bool = randf() < (0.62 if fever > 0 else 0.12) or str(reg.sprite) == "customer_vip"
+	var key := "customer_vip" if premium and str(reg.sprite) == "customer_vip" else str(reg.sprite)
+	c.setup(theme_pack, key, menu_item.icon, premium, randf() < 0.4, reg)
+	c.speed = (405.0 if fever > 0 else 335.0) * gacha.speed_multiplier()
 	c.position = entrance()
 	shopper = c
 	var shelf := stage.anchor(STOCK_KEYS[index])
@@ -501,7 +517,7 @@ func spawn_shopper() -> void:
 			line.append(c)
 			shopper = null
 			align_line()
-			spawn_wait = 0.15 if fever > 0 else maxf(0.25, 1.8 - 0.50 * data.staff[3])
+			spawn_wait = (0.15 if fever > 0 else maxf(0.25, 1.8 - 0.50 * data.staff[3])) * gacha.spawn_multiplier()
 		)
 	)
 
@@ -525,9 +541,13 @@ func scan() -> void:
 	var c: Customer = line.pop_front()
 	combo = mini(9, combo + 1)
 	combo_wait = 28.0
-	var pay: int = (50 + c.station * 6 + data.staff[0] * 4) * (2 if c.vip else 1) * (2 if fever > 0 else 1) + (combo - 1) * 5
+	var base_price: int = menu.sale_price(c.menu_item_id) if c.menu_item_id != "" else (50 + c.station * 6)
+	var raw_pay: float = float((base_price + data.staff[0] * 4) * (2 if c.vip else 1) * (2 if fever > 0 else 1) + (combo - 1) * 5)
+	var pay: int = roundi(raw_pay * codex.coin_multiplier() * gacha.coin_bonus_multiplier())
 	data.customers_served += 1
-	if randf() < 0.25:
+	if c.regular_id != "":
+		codex.record_visit(c.regular_id)
+	if randf() < (0.25 + codex.tip_bonus_chance()):
 		var landing := c.position + Vector2(-105, 95) + Vector2(randf_range(-24, 24), 0)
 		drop_tip(landing)
 	scan_wait = 0
@@ -558,7 +578,7 @@ func restock(index: int, automatic := false) -> void:
 
 func cafe_tips() -> void:
 	tips_wait = 0
-	var pay := 23 + 12 * int(data.staff[1]) + 6 * data.recipes.size()
+	var pay := roundi(float(23 + 12 * int(data.staff[1]) + 6 * data.recipes.size()) * gacha.tip_multiplier())
 	data.coins += pay
 	data.cafe_rating = mini(15, data.cafe_rating + (2 if data.staff[1] > 0 else 1))
 	if current_room == 2 and not rooms[2].cafe_seats.is_empty():
@@ -567,7 +587,16 @@ func cafe_tips() -> void:
 	commit()
 
 func pet_cat() -> void:
-	if cat_wait > 0 or not rooms[0].props.has("sleeping_tabby"): return
+	if not rooms[0].props.has("sleeping_tabby"): return
+	if events.mochi_fever_ready:
+		data.mochi_petted = true
+		data.coins += 25
+		var cat_f: Sprite2D = rooms[0].props.sleeping_tabby
+		rooms[0].bounce(cat_f)
+		rooms[0].popup(cat_f.global_position - Vector2(45, 70), "LUCKY FEVER!  +25 C")
+		events.trigger_mochi_fever()
+		return
+	if cat_wait > 0: return
 	cat_wait = 10
 	data.mochi_petted = true
 	var cat: Sprite2D = rooms[0].props.sleeping_tabby
@@ -697,6 +726,7 @@ func settle(tab: Dictionary) -> void:
 	data.tabs_ever_settled += 1
 	data.coins += 500
 	data.crates += 3
+	data.tickets += 1
 	fever = 15.0
 	spawn_wait = 0
 	commit("fever", true)

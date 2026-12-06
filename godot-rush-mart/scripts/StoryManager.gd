@@ -95,12 +95,13 @@ func claim() -> void:
 	var reward: Array = QUESTS[game.data.story_step]
 	game.data.coins += reward[1]
 	game.data.story_xp += reward[2]
+	game.data.tickets += 1
 	game.data.story_step += 1
 	var scene := chapter() if chapter() != previous else (CHAPTERS.size() if complete() else -1)
 	if scene >= 0: game.data.story_pending = scene
 	game.commit("upgrade")
 	if scene >= 0: play(scene, true)
-	else: game.hud.toast("Quest complete", "+%d C  ·  +%d XP" % [reward[1], reward[2]])
+	else: game.hud.toast("Quest complete", "+%d C  ·  +%d XP  ·  +1 Ticket" % [reward[1], reward[2]])
 
 func resume() -> void:
 	var pending: int = game.data.story_pending

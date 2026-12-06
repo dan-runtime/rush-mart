@@ -17,9 +17,14 @@ var at_register := false
 var order: Texture2D
 var key: String
 var order_key: String
+var regular_id := ""
+var regular_name := ""
+var menu_item_id := ""
+var accent_tint := Color.WHITE
 
 func say(stock_key: String) -> void:
 	var lines := ["Way cozier than HyperMart!", "Midnight fuel!", "Mochi is so cute!"]
+	if regular_name != "": lines.append(regular_name + " approves!")
 	if stock_key == "hot_food": lines.append("Warm siopao!")
 	if stock_key in ["chiller", "slush"]: lines.append("Cold drinks are life!")
 	var line: String = lines.pick_random()
@@ -42,13 +47,18 @@ func say(stock_key: String) -> void:
 	fade.tween_property(card, "modulate:a", 0, 0.24)
 	fade.tween_callback(card.queue_free)
 
-func setup(pack: Themes, sprite_key: String, food_key: String, premium: bool, flipped: bool) -> void:
+func setup(pack: Themes, sprite_key: String, food_key: String, premium: bool, flipped: bool, reg := {}) -> void:
 	key = sprite_key
 	order_key = food_key
 	vip = premium
+	if not reg.is_empty():
+		regular_id = str(reg.get("id", ""))
+		regular_name = str(reg.get("name", ""))
+		accent_tint = reg.get("tint", Color.WHITE)
 	add_child(avatar)
 	avatar.centered = false
 	avatar.flip_h = flipped
+	avatar.self_modulate = accent_tint
 	bubble = Style.panel(self, Rect2(-50, -248, 100, 86), pack.color("surface"), 32)
 	bubble.z_index = 2
 	tail.polygon = PackedVector2Array([Vector2(38, 82), Vector2(62, 82), Vector2(50, 100)])

@@ -15,6 +15,7 @@ const NOTES := {
 	"restock": [[0.0, 420, 0.12]],
 	"purr": [[0.0, 69, 0.32], [0.27, 74, 0.28], [0.52, 63, 0.28]],
 	"upgrade": [[0.0, 523, 0.14], [0.09, 659, 0.14], [0.18, 784, 0.26]],
+	"gacha": [[0.0, 440, 0.10], [0.08, 554, 0.10], [0.16, 659, 0.12], [0.25, 880, 0.28]],
 	"fever": [[0.0, 523, 0.18], [0.12, 784, 0.18], [0.24, 988, 0.18], [0.36, 1047, 0.35], [0.36, 784, 0.32]]
 }
 var clips := {}
@@ -23,6 +24,7 @@ var playback: AudioStreamGeneratorPlayback
 var music_frame := 0
 var enabled := true
 var sleeping := false
+var fever_mode := false
 var awaiting_gesture := OS.has_feature("web")
 
 func _ready() -> void:
@@ -50,6 +52,9 @@ func stream_suspended(on: bool) -> void:
 	sleeping = on
 	if on: stop()
 	update_music()
+
+func set_fever_tempo(active: bool) -> void:
+	fever_mode = active
 
 func wake_on_gesture() -> void:
 	if not awaiting_gesture or sleeping: return
@@ -97,7 +102,8 @@ func fill_music() -> void:
 			left += key
 			right += key * 0.82
 		playback.push_frame(Vector2(left, right))
-		music_frame = (music_frame + 1) % (BAR_FRAMES * CHORDS.size())
+		var step := 2 if fever_mode and (i % 3 == 0) else 1
+		music_frame = (music_frame + step) % (BAR_FRAMES * CHORDS.size())
 
 func cue(kind: String) -> void:
 	if not enabled or sleeping or not clips.has(kind): return

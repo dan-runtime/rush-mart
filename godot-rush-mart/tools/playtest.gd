@@ -485,7 +485,9 @@ func run() -> void:
 	resumed.queue_free()
 	var payload: Variant = JSON.parse_string(FileAccess.get_file_as_string(temp_save))
 	expect(payload is Dictionary and not payload.has("theme"), "gameplay save never stores theme selection")
+	test_v9_megahook()
 	test_reset(temp_save)
+	expect(game.data.tickets == 2 and game.data.gacha_pulls == 0 and game.data.store_stars == 1.0, "reset clears all v9 Mega-Hook fields")
 	game.hud.close_page()
 	game.set_process(false)
 	game.sfx.set_enabled(false)
@@ -495,3 +497,56 @@ func run() -> void:
 	await process_frame
 	print("Rush Mart cozy playtest: ", "PASS" if failures == 0 else "%d failures" % failures)
 	quit(0 if failures == 0 else 1)
+
+func test_v9_megahook() -> void:
+	# 1. Daily check-in + Golden Tickets
+	var before_tickets: int = game.data.tickets
+	expect(game.events.daily_ready(), "daily check-in starts ready")
+	var daily: Dictionary = game.events.claim_daily()
+	expect(not daily.is_empty() and game.data.tickets == before_tickets + int(daily.tickets) and not game.events.daily_ready(),
+		"claiming daily check-in awards tickets and marks today claimed")
+	# 2. Menu Mastery 5-star upgrade
+	var coffee_before: int = game.menu.stars("hot_coffee")
+	game.data.coins += 500
+	expect(game.menu.upgrade("hot_coffee"), "can upgrade Midnight Brew Coffee star level")
+	expect(game.menu.stars("hot_coffee") == coffee_before + 1, "menu star increments after upgrade")
+	# 3. Codex discovery & memento
+	var rec1: Dictionary = game.codex.record_visit("night_nurse")
+	expect(rec1.new_discovery and game.codex.is_discovered("night_nurse"), "first visit discovers regular in Codex")
+	game.codex.record_visit("night_nurse")
+	var rec3: Dictionary = game.codex.record_visit("night_nurse")
+	expect(rec3.new_memento and game.codex.has_memento("night_nurse"), "3rd visit unlocks collectible Memento")
+	# 4. Gachapon 5x pull + pity + Mochi outfit equip
+	game.data.tickets += 5
+	var pulled: Array = game.gacha.pull(5, false)
+	expect(pulled.size() == 5 and game.data.gacha_pulls >= 5, "5x Gachapon pull returns 5 prizes and updates count")
+	expect(game.data.mochi_outfits.size() + game.data.charms.size() >= 1, "5-pull pity guarantees at least one Rare+ outfit or charm")
+	if not game.data.mochi_outfits.is_empty():
+		game.gacha.equip_outfit(game.data.mochi_outfits[0])
+		expect(game.data.equipped_outfit == game.data.mochi_outfits[0], "equipping Mochi outfit persists")
+	# 5. Scooter Delivery Order pack completion
+	game.events.spawn_delivery()
+	expect(game.events.delivery_active and game.events.delivery_items.size() == 3, "delivery spawns 3 requested items")
+	var deliv_tickets: int = game.data.tickets
+	var req_items: Array = game.events.delivery_items.duplicate()
+	for item_id: String in req_items:
+		expect(game.events.pack_delivery_item(item_id), "packing requested delivery item succeeds")
+	expect(not game.events.delivery_active and game.data.deliveries_done >= 1 and game.data.tickets == deliv_tickets + 1,
+		"completing delivery pays reward and awards 1 Golden Ticket")
+	# 6. Mystery Food Critic review
+	var review: Dictionary = game.events.evaluate_critic_review()
+	expect(float(review.stars) >= 1.0 and game.data.store_stars >= float(review.stars), "Food Critic evaluates and saves store star rating")
+	# 7. Mochi Lucky Fever
+	game.events.mochi_fever_ready = true
+	expect(game.events.trigger_mochi_fever() and game.fever >= 19.5 and game.data.fevers_triggered >= 1,
+		"Mochi Lucky Fever activates 20s Rush Hour")
+	# 8. Open Book & Gacha UI pages cleanly
+	game.hud.open_page(5)
+	expect(game.hud.page == 5, "Collection Book opens cleanly")
+	game.hud.book_tab = 1
+	game.hud.rebuild()
+	game.hud.book_tab = 2
+	game.hud.rebuild()
+	game.hud.open_page(6)
+	expect(game.hud.page == 6, "Gachapon page opens cleanly")
+	game.hud.close_page()

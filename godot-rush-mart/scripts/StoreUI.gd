@@ -3,8 +3,8 @@ extends Control
 const S := preload("res://scripts/MartStyle.gd")
 const Art := preload("res://scripts/MartArt.gd")
 const V2 := "res://assets_v2/"
-const HEADERS := ["Decor & facilities", "The shift crew", "Product R&D", "Manager’s Clipboard", "Theme Switcher"]
-const KICKERS := ["01   /   MAKE ROOM TO GROW", "02   /   THE PEOPLE ON SHIFT", "03   /   TEST KITCHEN", "04   /   PRIVATE STORE TABS", "LOOK & FEEL   /   COLLECTION"]
+const HEADERS := ["Decor & facilities", "The shift crew", "Product R&D", "Manager’s Clipboard", "Theme Switcher", "Store Collection Book", "In-Store Gachapon"]
+const KICKERS := ["01   /   MAKE ROOM TO GROW", "02   /   THE PEOPLE ON SHIFT", "03   /   TEST KITCHEN", "04   /   PRIVATE STORE TABS", "LOOK & FEEL   /   COLLECTION", "05   /   CODEX · MENU · CHARMS", "06   /   ZERO-AD CAPSULE MACHINE"]
 
 var game: Node
 var top: Control
@@ -42,8 +42,13 @@ var deep: Color
 var muted: Color
 var interactions: Array[Button] = []
 var money: Label
+var ticket_label: Label
+var event_pill: Button
 var mute: Button
 var fever: Label
+var book_tab := 0
+var delivery_modal_open := false
+var last_gacha_results: Array[Dictionary] = []
 var tip: Label
 var tip_tween: Tween
 var curtain: ColorRect
@@ -124,16 +129,21 @@ func apply_theme() -> void:
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(top)
 	var summary := panel(top, Rect2(12, 0, 1016, 106), surface, 36)
-	S.label(summary, "RUSH MART 24/7", Rect2(27, 9, 324, 46), 34, ink)
-	rank = S.label(summary, "", Rect2(28, 51, 300, 40), 24, muted)
-	var wallet := panel(summary, Rect2(317, 13, 242, 80), gold, 32)
-	S.icon(wallet, game.theme_pack.texture("ui/coin_icon.png"), Rect2(16, 16, 48, 48))
-	money = S.label(wallet, "", Rect2(77, 0, 164, 80), 34, ink)
-	mute = button(summary, "", Rect2(572, 10, 135, 86), tile, game.toggle_sound, 29)
+	S.label(summary, "RUSH MART 24/7", Rect2(22, 9, 286, 46), 31, ink)
+	rank = S.label(summary, "", Rect2(22, 52, 290, 40), 21, muted)
+	var wallet := panel(summary, Rect2(312, 13, 198, 80), gold, 30)
+	S.icon(wallet, game.theme_pack.texture("ui/coin_icon.png"), Rect2(12, 18, 44, 44))
+	money = S.label(wallet, "", Rect2(62, 0, 130, 80), 30, ink)
+	var ticket_btn := button(summary, "", Rect2(518, 13, 128, 80), mint, open_page.bind(6), 28)
+	ticket_label = S.label(ticket_btn, "", Rect2(0, 0, 128, 80), 27, ink)
+	ticket_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ticket_btn.tooltip_text = "Golden Tickets — Tap to open Gachapon"
+	mute = button(summary, "", Rect2(656, 10, 112, 86), tile, game.toggle_sound, 25)
 	interactions.append(mute)
-	interactions.append(button(summary, "Theme", Rect2(719, 10, 135, 86), tile, open_page.bind(4), 27))
-	story_button = button(summary, "Story", Rect2(866, 10, 135, 86), mint, story_journal, 30)
+	interactions.append(button(summary, "Theme", Rect2(776, 10, 112, 86), tile, open_page.bind(4), 25))
+	story_button = button(summary, "Story", Rect2(896, 10, 112, 86), mint, story_journal, 26)
 	interactions.append(story_button)
+	interactions.append(ticket_btn)
 	for i in 4:
 		var b := button(top, game.ROOM_NAMES[i], Rect2(12 + 256 * i, 120, 248, 85), surface, game.visit.bind(i), 32)
 		room_buttons.append(b)
@@ -154,19 +164,31 @@ func apply_theme() -> void:
 	quest_badge = S.label(quest, "", Rect2(595, 8, 225, 86), 26, ink)
 	quest_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	interactions.append(quest)
-	var fever_back := panel(top, Rect2(249, 341, 542, 54), coral, 22)
-	fever = S.label(fever_back, "", Rect2(0, 0, 542, 54), 26, ink)
+	event_pill = button(top, "", Rect2(140, 338, 760, 62), gold, tap_event_pill, 25)
+	event_pill.visible = false
+	interactions.append(event_pill)
+	var fever_back := panel(top, Rect2(220, 408, 600, 54), coral, 22)
+	fever = S.label(fever_back, "", Rect2(0, 0, 600, 54), 25, ink)
 	fever.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dock = Control.new()
 	dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dock)
-	var art := ["props/planter_front.png", "characters/manager.png", "ui/token_crate.png", "ui/clipboard_icon.png"]
-	for i in 4:
-		var b := button(dock, "", Rect2(99 + 214 * i, 0, 200, 140), surface, open_page.bind(i))
+	var dock_items := [
+		["Decor", 0, "props/planter_front.png"],
+		["Staff", 1, "characters/manager.png"],
+		["Book", 5, "ui/icon_ramen.png"],
+		["Gacha", 6, "ui/coin_icon.png"],
+		["R&D", 2, "ui/token_crate.png"],
+		["Clipboard", 3, "ui/clipboard_icon.png"]
+	]
+	for i in dock_items.size():
+		var item: Array = dock_items[i]
+		var target_page: int = item[1]
+		var b := button(dock, "", Rect2(8 + 172 * i, 0, 162, 140), surface, open_page.bind(target_page))
 		interactions.append(b)
-		b.tooltip_text = HEADERS[i]
-		S.icon(b, game.theme_pack.texture(art[i]), Rect2(57, 12, 86, 71))
-		var title := S.label(b, ["Decor", "Staff", "R&D", "Clipboard"][i], Rect2(0, 85, 200, 49), 30, ink)
+		b.tooltip_text = HEADERS[target_page]
+		S.icon(b, game.theme_pack.texture(item[2]), Rect2(44, 12, 74, 68))
+		var title := S.label(b, item[0], Rect2(0, 86, 162, 46), 25, ink)
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	# A short room-specific cue, with no persistent bottom panel.
 	var hint_back := panel(dock, Rect2(126, -66, 788, 48), surface, 22)
@@ -217,12 +239,16 @@ func layout() -> void:
 
 func update_live() -> void:
 	if not is_instance_valid(money): return
-	rank.text = "%s  ·  %s XP" % [game.rank_name(), digits(game.data.story_xp)]
+	rank.text = "%s · ★%.1f · %s XP" % [game.rank_name(), game.data.store_stars, digits(game.data.story_xp)]
 	update_quest()
 	money.text = digits(game.data.coins)
+	if is_instance_valid(ticket_label):
+		ticket_label.text = "🎟 %d" % game.data.tickets
 	mute.text = "Sound" if game.data.sound_enabled else "Muted"
 	mute.tooltip_text = "Toggle sound"
+	update_event_pill()
 	fever.get_parent().visible = game.fever > 0
+	fever.get_parent().position.y = 408 if (is_instance_valid(event_pill) and event_pill.visible) else 341
 	fever.text = "Rush Hour Fever   /   2× checkout   /   %ds" % ceili(game.fever)
 	for i in room_buttons.size():
 		var active: bool = game.current_room == i
@@ -480,6 +506,8 @@ func rebuild() -> void:
 		2: research_page()
 		3: clipboard_page()
 		4: theme_page()
+		5: book_page()
+		6: gacha_page()
 	update_live()
 	scroll.set_deferred("scroll_vertical", y)
 
@@ -601,6 +629,7 @@ func dismiss_sub() -> void:
 func close_sub() -> void:
 	reset_confirm_cancel = Callable()
 	editing_tab = false
+	delivery_modal_open = false
 	keyboard_height = 0
 	if is_instance_valid(sub):
 		remove_child(sub)
@@ -767,3 +796,220 @@ func theme_page() -> void:
 		if active: status.add_theme_stylebox_override("disabled", box(mint, 25))
 	var note := row(100)
 	S.label(note, "Themes change the look, not your shop progress.", Rect2(23, 12, 908, 75), 28, muted)
+
+func update_event_pill() -> void:
+	if not is_instance_valid(event_pill): return
+	if game.events.delivery_active:
+		event_pill.visible = true
+		event_pill.text = "SCOOTER DELIVERY!  Pack 3 items  ·  %ds  ›" % ceili(game.events.delivery_timer)
+	elif game.events.critic_ready:
+		event_pill.visible = true
+		event_pill.text = "FOOD CRITIC ARRIVED!  Tap for Store Review  ›"
+	elif game.events.daily_ready():
+		event_pill.visible = true
+		event_pill.text = "DAILY GIFT READY!  Tap for Coins + Golden Ticket  ›"
+	else:
+		event_pill.visible = false
+
+func tap_event_pill() -> void:
+	if game.events.delivery_active:
+		open_delivery_modal()
+	elif game.events.critic_ready:
+		open_critic_modal()
+	elif game.events.daily_ready():
+		game.events.claim_daily()
+
+func open_delivery_modal() -> void:
+	if not game.events.delivery_active: return
+	var card := dialog("Scooter Delivery Order", 760)
+	delivery_modal_open = true
+	S.label(card, "Tap the 3 requested items before the rider leaves! (%ds)" % ceili(game.events.delivery_timer),
+		Rect2(34, 98, 884, 52), 27, muted)
+	S.label(card, "Reward: +%s C  ·  +1 Golden Ticket" % digits(game.events.delivery_reward_coins),
+		Rect2(34, 146, 884, 46), 28, ink)
+	# Order slots
+	for i in 3:
+		var item_id: String = game.events.delivery_items[i]
+		var item: Dictionary = game.menu.item_by_id(item_id)
+		var done: bool = game.events.delivery_packed[i]
+		var slot := panel(card, Rect2(34 + i * 302, 206, 280, 146), mint if done else tile, 24)
+		S.icon(slot, game.theme_pack.texture("ui/" + item.icon + ".png"), Rect2(102, 12, 76, 76))
+		var lbl := S.label(slot, ("✓ " if done else "") + item.name, Rect2(10, 92, 260, 44), 22, ink)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# Menu picker buttons (8 items in 4x2 grid)
+	for i in game.menu.ITEMS.size():
+		var item: Dictionary = game.menu.ITEMS[i]
+		var col: int = i % 4
+		var r: int = floori(float(i) / 4.0)
+		var b := button(card, "", Rect2(34 + col * 224, 382 + r * 170, 210, 154), deep, func():
+			if game.events.pack_delivery_item(item.id) and game.events.delivery_active:
+				open_delivery_modal()
+		, 22)
+		S.icon(b, game.theme_pack.texture("ui/" + item.icon + ".png"), Rect2(68, 12, 74, 74))
+		var t := S.label(b, item.name, Rect2(8, 92, 194, 52), 20, ink)
+		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+func open_critic_modal() -> void:
+	var res: Dictionary = game.events.evaluate_critic_review()
+	var card := dialog("Mystery Food Critic Review!", 580)
+	S.icon(card, game.theme_pack.texture("characters/customer_vip.png"), Rect2(44, 114, 170, 230))
+	S.label(card, "Store Rating: ★ %.1f / 5.0" % float(res.stars), Rect2(240, 122, 670, 62), 42, ink)
+	S.label(card, "+%s C%s" % [digits(int(res.reward)), "  ·  +1 Golden Ticket (New Record!)" if res.improved else ""],
+		Rect2(240, 192, 670, 50), 29, ink)
+	description(card, "\"%s\"" % str(res.quote), 260, 660, 130, 29).position.x = 240
+	button(card, "Awesome!", Rect2(34, 462, 884, 86), mint, close_sub, 31)
+
+func book_page() -> void:
+	var tabs := row(96)
+	var labels := [
+		"Codex (%d/%d)" % [game.codex.discovered_count(), game.codex.REGULARS.size()],
+		"Menu (%d★)" % game.menu.total_stars(),
+		"Outfits & Charms"
+	]
+	for i in 3:
+		var active := book_tab == i
+		var b := button(tabs, labels[i], Rect2(14 + i * 314, 12, 302, 72), mint if active else deep, func():
+			book_tab = i
+			refresh_page()
+		, 24)
+		b.disabled = active
+		if active: b.add_theme_stylebox_override("disabled", box(mint, 22))
+	if book_tab == 0:
+		codex_tab()
+	elif book_tab == 1:
+		menu_tab()
+	else:
+		charms_tab()
+
+func codex_tab() -> void:
+	var summary := row(84)
+	S.label(summary, "Discovered: %d/%d  ·  Mementos: %d  ·  +%d%% Coins" % [
+		game.codex.discovered_count(), game.codex.REGULARS.size(),
+		game.codex.memento_count(), roundi((game.codex.coin_multiplier() - 1.0) * 100.0)
+	], Rect2(22, 16, 908, 52), 26, ink)
+	for reg: Dictionary in game.codex.REGULARS:
+		var discovered: bool = game.codex.is_discovered(reg.id)
+		var visits: int = game.codex.visits(reg.id)
+		var has_mem: bool = game.codex.has_memento(reg.id)
+		var card := row(154)
+		var portrait_box := panel(card, Rect2(18, 17, 118, 120), deep, 22)
+		var pic := S.icon(portrait_box, game.theme_pack.texture("characters/" + reg.sprite + ".png"), Rect2(14, 10, 90, 100))
+		pic.modulate = reg.tint if discovered else Color(0.18, 0.14, 0.12, 0.92)
+		if discovered:
+			S.label(card, reg.name, Rect2(154, 10, 560, 48), 32, ink)
+			description(card, reg.bio, 54, 580, 52, 23).position.x = 154
+			var mem_text := "Memento: %s (%s)" % [reg.memento, reg.bonus] if has_mem else "Visits: %d/%d for %s" % [visits, game.codex.MEMENTO_VISITS, reg.memento]
+			S.label(card, mem_text, Rect2(154, 106, 760, 40), 23, ink if has_mem else muted)
+		else:
+			S.label(card, "???  (Undiscovered)", Rect2(154, 14, 620, 48), 32, muted)
+			S.label(card, "Unlock Hint: " + reg.hint, Rect2(154, 68, 760, 46), 25, ink)
+			S.label(card, "Gift Memento: ???", Rect2(154, 110, 760, 38), 22, muted)
+
+func menu_tab() -> void:
+	var summary := row(84)
+	S.label(summary, "Total Stars: %d / %d  ·  Recipe Scrolls: %d" % [
+		game.menu.total_stars(), game.menu.ITEMS.size() * game.menu.MAX_STARS, game.data.recipe_scrolls
+	], Rect2(22, 16, 908, 52), 27, ink)
+	for item: Dictionary in game.menu.ITEMS:
+		var card := row(148)
+		var st: int = game.menu.stars(item.id)
+		var cost: int = game.menu.upgrade_cost(item.id)
+		var price: int = game.menu.sale_price(item.id)
+		var box_icon := panel(card, Rect2(18, 22, 104, 104), deep, 22)
+		S.icon(box_icon, game.theme_pack.texture("ui/" + item.icon + ".png"), Rect2(12, 12, 80, 80))
+		S.label(card, "%s  %s" % [item.name, game.menu.stars_text(st)], Rect2(142, 10, 560, 46), 29, ink)
+		S.label(card, "Sale Price: %d C per order" % price, Rect2(142, 56, 540, 38), 24, ink)
+		description(card, item.desc, 94, 540, 46, 22).position.x = 142
+		var maxed: bool = st >= game.menu.MAX_STARS
+		var caption := "MAX 5★" if maxed else ("Upgrade %s C" % digits(cost))
+		var up := button(card, caption, Rect2(702, 32, 232, 84), gold if not maxed else tile, game.menu.upgrade.bind(item.id, false), 24)
+		checks.append({"button": up, "test": func(): return maxed or game.data.coins < cost})
+
+func charms_tab() -> void:
+	var header1 := row(68)
+	S.label(header1, "MOCHI THE CAT OUTFITS  (Visible in Street Zone!)", Rect2(22, 12, 900, 46), 26, ink)
+	for outfit: Dictionary in game.gacha.OUTFITS:
+		var owned: bool = game.gacha.has_outfit(outfit.id)
+		var equipped: bool = game.data.equipped_outfit == outfit.id
+		var card := row(126)
+		S.label(card, "%s  [%s]" % [outfit.name, outfit.rarity], Rect2(22, 10, 650, 48), 30, ink if owned else muted)
+		description(card, outfit.desc if owned else "Pull from the In-Store Gachapon Machine!", 60, 660, 54, 24)
+		var lbl := "Equipped" if equipped else ("Equip" if owned else "Locked")
+		var btn := button(card, lbl, Rect2(710, 24, 220, 78), mint if owned and not equipped else tile, game.gacha.equip_outfit.bind(outfit.id), 26)
+		btn.disabled = not owned or equipped
+	var header2 := row(68)
+	S.label(header2, "PERMANENT LUCKY CHARMS", Rect2(22, 12, 900, 46), 26, ink)
+	for charm: Dictionary in game.gacha.CHARMS:
+		var owned: bool = game.gacha.has_charm(charm.id)
+		var card := row(122)
+		S.label(card, "%s  [%s]" % [charm.name, charm.rarity], Rect2(22, 10, 660, 48), 30, ink if owned else muted)
+		description(card, charm.desc, 60, 680, 50, 24)
+		var tag := S.label(card, "ACTIVE" if owned else "LOCKED", Rect2(740, 36, 180, 48), 26, ink if owned else muted)
+		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+func gacha_page() -> void:
+	# Daily Check-In banner inside Gacha too for easy access
+	var daily_card := row(118)
+	var ready: bool = game.events.daily_ready()
+	S.label(daily_card, "Daily Check-In Streak: Day %d / 7" % game.data.daily_streak, Rect2(22, 12, 620, 46), 30, ink)
+	S.label(daily_card, "Zero Ads! Earn Golden Tickets from Daily Check-In, Deliveries, Story & Clipboard.", Rect2(22, 62, 640, 44), 22, muted)
+	var claim_btn := button(daily_card, "Claim Gift" if ready else "Claimed", Rect2(688, 20, 242, 78), mint if ready else tile, game.events.claim_daily, 26)
+	claim_btn.disabled = not ready
+
+	# Capsule Machine Card
+	var machine := row(376)
+	var dome := panel(machine, Rect2(36, 22, 236, 236), gold, 118)
+	S.icon(dome, game.theme_pack.texture("props/stray_cat_front.png"), Rect2(44, 44, 148, 148))
+	S.label(machine, "RUSH MART GACHAPON", Rect2(304, 22, 620, 52), 38, ink)
+	S.label(machine, "Golden Tickets: %d   ·   Coins: %s" % [game.data.tickets, digits(game.data.coins)], Rect2(304, 78, 620, 44), 27, ink)
+	S.label(machine, "Pity Counter: Guaranteed Rare+ in %d pull%s!" % [game.gacha.pulls_until_pity(), "s" if game.gacha.pulls_until_pity() > 1 else ""],
+		Rect2(304, 126, 620, 44), 25, muted)
+	description(machine, "Win Mochi Outfits, Permanent Lucky Charms, Menu Recipe Scrolls, R&D Crates & Jackpots. Duplicates refund Coins + Ticket!",
+		174, 614, 86, 23).position.x = 304
+
+	var b1 := button(machine, "1× Pull  (1 Ticket)", Rect2(24, 276, 294, 82), mint, func(): run_gacha_pull(1, false), 25)
+	var b2 := button(machine, "1× Pull  (120 C)", Rect2(334, 276, 294, 82), gold, func(): run_gacha_pull(1, true), 25)
+	var b5 := button(machine, "5× Pull  (5 Tickets)", Rect2(644, 276, 294, 82), coral, func(): run_gacha_pull(5, false), 25)
+	checks.append({"button": b1, "test": func(): return not game.gacha.can_pull_ticket(1)})
+	checks.append({"button": b2, "test": func(): return not game.gacha.can_pull_coins()})
+	checks.append({"button": b5, "test": func(): return not game.gacha.can_pull_ticket(5)})
+
+	# Last pull results
+	if not last_gacha_results.is_empty():
+		var res_header := row(62)
+		S.label(res_header, "LATEST CAPSULE PULLS", Rect2(22, 10, 880, 44), 26, ink)
+		for res: Dictionary in last_gacha_results:
+			var rcard := row(112)
+			var pill := panel(rcard, Rect2(18, 22, 130, 68), res.get("color", gold), 20)
+			var rlbl := S.label(pill, str(res.rarity), Rect2(0, 0, 130, 68), 24, ink)
+			rlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			S.label(rcard, str(res.name), Rect2(166, 12, 740, 46), 30, ink)
+			S.label(rcard, str(res.detail), Rect2(166, 60, 740, 42), 23, muted)
+
+func run_gacha_pull(count: int, use_coins: bool) -> void:
+	var pulled: Array[Dictionary] = game.gacha.pull(count, use_coins)
+	if pulled.is_empty(): return
+	last_gacha_results = pulled
+	if game.data.sound_enabled: game.sfx.cue("gacha")
+	show_gacha_reveal(pulled)
+
+func show_gacha_reveal(pulled: Array[Dictionary]) -> void:
+	var card := dialog("Capsule Pop!", 560 if pulled.size() == 1 else 780)
+	# Juicy bounce animation on the reveal card
+	card.pivot_offset = card.size * 0.5
+	card.scale = Vector2(0.84, 0.84)
+	var tw := card.create_tween()
+	tw.tween_property(card, "scale", Vector2.ONE, 0.34).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	for i in pulled.size():
+		var res: Dictionary = pulled[i]
+		var entry := panel(card, Rect2(34, 104 + i * 114, 884, 102), tile, 22)
+		var badge := panel(entry, Rect2(16, 18, 126, 66), res.get("color", gold), 18)
+		var bl := S.label(badge, str(res.rarity), Rect2(0, 0, 126, 66), 23, ink)
+		bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		S.label(entry, str(res.name), Rect2(158, 10, 706, 44), 30, ink)
+		S.label(entry, str(res.detail), Rect2(158, 54, 706, 38), 22, muted)
+	button(card, "Collect!", Rect2(34, card.size.y - 108, 884, 82), mint, func():
+		close_sub()
+		refresh_page()
+	, 30)

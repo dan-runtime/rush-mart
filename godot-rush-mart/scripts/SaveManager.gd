@@ -35,6 +35,21 @@ var tabs_ever_settled := 0
 var last_played_unix := 0
 var offline_coins := 0
 var offline_seconds := 0
+var tickets := 2
+var daily_streak := 0
+var last_daily_date := ""
+var gacha_pity := 0
+var gacha_pulls := 0
+var mochi_outfits: Array = []
+var equipped_outfit := ""
+var charms: Array = []
+var recipe_scrolls := 0
+var menu_stars := {}
+var codex_visits := {}
+var codex_mementos: Array = []
+var store_stars := 1.0
+var deliveries_done := 0
+var fevers_triggered := 0
 var persist := true
 var path := PATH
 
@@ -83,6 +98,21 @@ func restore(data: Dictionary) -> void:
 	last_played_unix = maxi(0, int(data.get("last_played_unix", 0)))
 	offline_coins = maxi(0, int(data.get("offline_coins", 0)))
 	offline_seconds = clampi(int(data.get("offline_seconds", 0)), 0, 28800)
+	tickets = maxi(0, int(data.get("tickets", 2)))
+	daily_streak = clampi(int(data.get("daily_streak", 0)), 0, 7)
+	last_daily_date = str(data.get("last_daily_date", ""))
+	gacha_pity = clampi(int(data.get("gacha_pity", 0)), 0, 10)
+	gacha_pulls = maxi(0, int(data.get("gacha_pulls", 0)))
+	if data.get("mochi_outfits") is Array: mochi_outfits = data.mochi_outfits
+	equipped_outfit = str(data.get("equipped_outfit", ""))
+	if data.get("charms") is Array: charms = data.charms
+	recipe_scrolls = maxi(0, int(data.get("recipe_scrolls", 0)))
+	if data.get("menu_stars") is Dictionary: menu_stars = data.menu_stars
+	if data.get("codex_visits") is Dictionary: codex_visits = data.codex_visits
+	if data.get("codex_mementos") is Array: codex_mementos = data.codex_mementos
+	store_stars = clampf(float(data.get("store_stars", 1.0)), 1.0, 5.0)
+	deliveries_done = maxi(0, int(data.get("deliveries_done", 0)))
+	fevers_triggered = maxi(0, int(data.get("fevers_triggered", 0)))
 	sound_enabled = bool(data.get("sound_enabled", true))
 	crates = maxi(0, int(data.get("crates", 3)))
 	cafe_rating = clampi(int(data.get("cafe_rating", 0)), 0, 15)
@@ -129,7 +159,12 @@ func save() -> void:
 		"crates": crates, "cafe_rating": cafe_rating, "crate_ready": crate_ready,
 		"story_step": story_step, "story_xp": story_xp, "story_pending": story_pending,
 		"mochi_petted": mochi_petted, "tabs_ever_settled": tabs_ever_settled,
-		"last_played_unix": last_played_unix, "offline_coins": offline_coins, "offline_seconds": offline_seconds}))
+		"last_played_unix": last_played_unix, "offline_coins": offline_coins, "offline_seconds": offline_seconds,
+		"tickets": tickets, "daily_streak": daily_streak, "last_daily_date": last_daily_date,
+		"gacha_pity": gacha_pity, "gacha_pulls": gacha_pulls, "mochi_outfits": mochi_outfits,
+		"equipped_outfit": equipped_outfit, "charms": charms, "recipe_scrolls": recipe_scrolls,
+		"menu_stars": menu_stars, "codex_visits": codex_visits, "codex_mementos": codex_mementos,
+		"store_stars": store_stars, "deliveries_done": deliveries_done, "fevers_triggered": fevers_triggered}))
 	file.flush()
 	var err := file.get_error()
 	file.close()

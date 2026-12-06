@@ -54,6 +54,9 @@ func drag(id: int, at: Vector2) -> void:
 	root.push_input(event, true)
 
 func press(parent: Node, caption: String) -> void:
+	if not is_instance_valid(parent):
+		expect(false, "Missing panel for " + caption)
+		return
 	for child in parent.get_children():
 		if child is Button and child.text == caption:
 			if not child.disabled: click(child.get_global_rect().get_center())
@@ -91,6 +94,72 @@ func capture(key: String) -> void:
 	var image := root.get_texture().get_image()
 	if image != null: image.save_png(OS.get_environment("TEMP").path_join("rush-mart-" + key + ".png"))
 
+func test_reset(temp_save: String) -> void:
+	# Reuse the real persistence path with a disposable file, never the player's save.
+	game.data.path = temp_save
+	game.data.persist = true
+	game.data.save()
+	var temp := FileAccess.open(temp_save + ".tmp", FileAccess.WRITE)
+	expect(temp != null, "can seed a stale temporary save")
+	if temp != null:
+		temp.store_string("{}")
+		temp.close()
+	var old_coins: int = game.data.coins
+	game.visit(3)
+	game.zoom_at(Vector2(540, 960), 1.45)
+	game.drop_tip(Vector2(420, 850))
+	click(game.hud.story_button.get_global_rect().get_center())
+	press(game.hud.sub_card, "Reset Save (Dev)")
+	if not is_instance_valid(game.hud.sub_card):
+		expect(false, "the Story reset confirmation opens")
+		return
+	expect(game.hud.sub_card.get_children().filter(func(n): return n is Button).size() == 2,
+		"reset confirmation has only two buttons")
+	var focused := root.gui_get_focus_owner() as Button
+	expect(focused != null and focused.text == "Cancel", "confirmation initially focuses Cancel")
+	press(game.hud.sub_card, "Cancel")
+	expect(game.data.story_step == 10 and game.data.coins == old_coins and FileAccess.file_exists(temp_save)
+		and is_instance_valid(game.hud.sub_card) and game.hud.sub_card.get_children().any(func(n): return n is Button and n.text == "Replay epilogue"),
+		"Cancel preserves disk and progress and returns to the Story Journal")
+	press(game.hud.sub_card, "Reset Save (Dev)")
+	press(game.hud.sub_card, "Restart from Day 1")
+	for suffix in ["", ".tmp", ".bak"]:
+		expect(not FileAccess.file_exists(temp_save + suffix), "reset deletes old save copy " + suffix)
+	var defaults := Save.new(false)
+	expect(game.data.story_step == 0 and game.data.story_xp == 0 and game.data.story_pending == 0
+		and game.data.customers_served == 0 and not game.data.mochi_petted, "reset restores unseen Prologue and clears story progress")
+	expect(game.data.coins == defaults.coins and game.data.decor == defaults.decor
+		and game.data.staff == defaults.staff and game.data.stock == defaults.stock, "reset restores wallet, decor, crew and stock")
+	expect(game.data.board == defaults.board and game.data.crates == defaults.crates and game.data.bag.is_empty()
+		and game.data.parts.is_empty() and game.data.recipes.is_empty() and game.data.crate_ready.is_empty()
+		and game.data.cafe_rating == 0, "reset clears research and delivery progress")
+	expect(game.data.expenses == defaults.expenses and game.data.tabs_ever_settled == 0
+		and game.data.offline_coins == 0 and game.data.offline_seconds == 0, "reset restores default tabs and clears idle earnings")
+	expect(game.current_room == 1 and game.rooms[1].props.size() == 3 and not game.room_open(2) and not game.room_open(3)
+		and game.rooms[1].actors.get_child_count() == 0 and game.tip_coins.is_empty()
+		and game.zoom_target == 1.0 and game.saved_views.is_empty(), "reset rebuilds Day 1 rooms and removes old actors, tips and camera views")
+	expect(game.hud.sub_card == null and is_instance_valid(game.hud.dialogue_card)
+		and game.hud.dialogue_speaker.text == "Mina" and game.hud.dialogue_index == 0 and game.hud.dialogue_lines == game.story.SCENES[0],
+		"Story reset closes the journal and immediately plays the first Prologue line")
+	press(game.hud.dialogue_card, "Skip")
+	var read_back := Save.new(true, temp_save)
+	expect(read_back.coins == defaults.coins and read_back.decor == defaults.decor and read_back.story_pending == -1,
+		"completing the new Prologue persists only fresh progress")
+
+	click(game.hud.interactions[1].get_global_rect().get_center())
+	press(game.hud.pane, "Reset Save (Dev)")
+	press(game.hud.sub_card, "Cancel")
+	expect(game.hud.page == 4 and game.hud.sub_card == null and FileAccess.file_exists(temp_save),
+		"Cancel from Theme returns to the picker without deleting the save")
+	press(game.hud.pane, "Reset Save (Dev)")
+	press(game.hud.sub_card, "Restart from Day 1")
+	expect(game.hud.page == -1 and game.hud.sub_card == null and game.data.story_pending == 0
+		and game.hud.dialogue_lines == game.story.SCENES[0] and game.theme_pack.active_id == Themes.DEFAULT
+		and not FileAccess.file_exists(temp_save), "Theme reset closes both layers, keeps the theme and replays the Prologue")
+	game.data.persist = false
+	for suffix in ["", ".tmp", ".bak"]:
+		if FileAccess.file_exists(temp_save + suffix): DirAccess.remove_absolute(temp_save + suffix)
+
 func run() -> void:
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(450, 800)
@@ -102,6 +171,14 @@ func run() -> void:
 	root.add_child(game)
 	await process_frame
 	expect(game.hud.is_overlay_open() and game.hud.dialogue_speaker.text == "Mina", "fresh save opens the prologue automatically")
+	game.sfx.awaiting_gesture = true
+	game.sfx.update_music()
+	touch(0, Vector2(25, 400), true)
+	expect(game.sfx.awaiting_gesture, "the touch down does not wake WebAudio before Safari activation")
+	touch(0, Vector2(25, 400), false)
+	expect(not game.sfx.awaiting_gesture and game.hud.dialogue_index == 0, "the first touch release reaches audio even with the Prologue open")
+	if DisplayServer.get_name() != "headless":
+		expect(game.sfx.music.playing and game.sfx.playback != null, "the first release starts and primes the music stream")
 	await capture("prologue")
 	press(game.hud.dialogue_card, "Next  ›")
 	expect(game.hud.dialogue_speaker.text == "Mochi", "Next advances to the tabby portrait")
@@ -404,12 +481,11 @@ func run() -> void:
 	root.add_child(resumed)
 	expect(resumed.data.coins >= 152 and resumed.hud.resume_modal, "booting a returning save credits idle earnings and opens Welcome Back")
 	resumed.sfx.set_enabled(false)
+	root.remove_child(resumed)
 	resumed.queue_free()
 	var payload: Variant = JSON.parse_string(FileAccess.get_file_as_string(temp_save))
 	expect(payload is Dictionary and not payload.has("theme"), "gameplay save never stores theme selection")
-	var user_dir := DirAccess.open("user://")
-	for suffix in ["", ".tmp", ".bak"]:
-		if user_dir.file_exists(temp_save.get_file() + suffix): user_dir.remove(temp_save.get_file() + suffix)
+	test_reset(temp_save)
 	game.hud.close_page()
 	game.set_process(false)
 	game.sfx.set_enabled(false)

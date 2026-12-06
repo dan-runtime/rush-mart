@@ -23,6 +23,7 @@ var playback: AudioStreamGeneratorPlayback
 var music_frame := 0
 var enabled := true
 var sleeping := false
+var awaiting_gesture := OS.has_feature("web")
 
 func _ready() -> void:
 	if DisplayServer.get_name() == "headless": return
@@ -50,9 +51,14 @@ func stream_suspended(on: bool) -> void:
 	if on: stop()
 	update_music()
 
+func wake_on_gesture() -> void:
+	if not awaiting_gesture or sleeping: return
+	awaiting_gesture = false
+	update_music()
+
 func update_music() -> void:
 	if music == null: return
-	if enabled and not sleeping:
+	if enabled and not sleeping and not awaiting_gesture:
 		if not music.playing:
 			music.play()
 			playback = music.get_stream_playback() as AudioStreamGeneratorPlayback

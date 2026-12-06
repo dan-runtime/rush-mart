@@ -30,7 +30,10 @@ launcher in the parent folder. Desktop starts in a 450 × 800 window. Press
   mutes both procedural café music and shop cues.
 
 Progress saves to `user://rush_mart_cozy_save.json`. The **Theme** picker
-is a separate visual setting and does not write to that save.
+is a separate visual setting and does not write to that save. Use **Reset Save
+(Dev)** at the bottom of **Story** or **Theme** to delete local progress and
+restart at the Prologue. On Web, the first tap or click starts the music if
+sound is enabled.
 
 ## Theme packs
 

@@ -164,6 +164,48 @@ func acknowledge_offline() -> void:
 	data.offline_seconds = 0
 	commit()
 
+func reset_save() -> bool:
+	if data.erase() != OK: return false
+	var fresh := Save.new(false, data.path)
+	fresh.persist = data.persist
+	data = fresh
+
+	hud.close_page()
+	hud.clear_toast()
+	cancel_gesture()
+	for coin in tip_coins:
+		coin.get_parent().remove_child(coin)
+		coin.queue_free()
+	tip_coins.clear()
+	line.clear()
+	shopper = null
+	for stage in rooms:
+		stage.clear(stage.actors)
+		stage.apply_theme()
+
+	current_room = -1
+	saved_views.clear()
+	merge_selection = -1
+	fever = 0.0
+	combo = 0
+	combo_wait = 0.0
+	spawn_wait = 0.35
+	scan_wait = 0.0
+	stock_wait = 0.0
+	tips_wait = 0.0
+	cat_wait = 0.0
+	vending_wait = 0.0
+	hud_wait = 0.0
+	elapsed = 0.0
+	heartbeat = 0.0
+	last_active_unix = int(Time.get_unix_time_from_system())
+	notice_stamp = ""
+	sfx.set_enabled(data.sound_enabled)
+	visit(1)
+	update_stock()
+	story.resume()
+	return true
+
 func _notification(what: int) -> void:
 	if current_room < 0: return
 	match what:
@@ -264,6 +306,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _input(event: InputEvent) -> void:
+	if sfx.awaiting_gesture:
+		# Godot resumes WebAudio in the native input callback. Start the stream
+		# on touch release (Safari's activation event), before HUD input handling.
+		if (event is InputEventScreenTouch and not event.pressed and not event.canceled
+			or event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and event.device != InputEvent.DEVICE_ID_EMULATION
+			or event is InputEventKey and event.pressed and not event.echo and event.keycode != KEY_ESCAPE):
+			sfx.wake_on_gesture()
 	if event is InputEventScreenTouch:
 		if event.pressed and not hud.blocks_world(event.position):
 			if fingers.is_empty():
@@ -442,8 +491,8 @@ func spawn_shopper() -> void:
 		c.bubble.show()
 		if randf() < 0.38: c.say(STOCK_KEYS[index])
 		await get_tree().create_timer(0.8).timeout
-		while suspended: await get_tree().process_frame
-		if not is_instance_valid(c): return
+		while suspended and is_instance_valid(c) and c.is_inside_tree(): await get_tree().process_frame
+		if not is_instance_valid(c) or not c.is_inside_tree(): return
 		if data.stock[index] > 0: data.stock[index] -= 1
 		data.save()
 		update_stock()

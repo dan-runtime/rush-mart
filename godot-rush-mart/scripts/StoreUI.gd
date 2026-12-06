@@ -28,6 +28,7 @@ var dialogue_body: Label
 var dialogue_portrait: TextureRect
 var dialogue_next: Button
 var resume_modal := false
+var reset_confirm_cancel := Callable()
 var editing_tab := false
 var keyboard_height := 0
 var surface: Color
@@ -272,7 +273,7 @@ func dismiss() -> bool:
 		close_welcome()
 		return true
 	if is_instance_valid(sub):
-		close_sub()
+		dismiss_sub()
 		return true
 	if is_instance_valid(curtain):
 		close_page()
@@ -311,9 +312,11 @@ func update_quest() -> void:
 			var color := fill.lightened(0.12) if mode == "hover" else (fill.darkened(0.08) if mode == "pressed" else fill)
 			quest.add_theme_stylebox_override(mode, box(color, 42))
 
-func story_journal() -> void:
+func story_journal(focus_reset := false) -> void:
 	game.cancel_gesture()
-	var card := dialog("Story Journal", 887 if game.story.complete() else 786)
+	var complete: bool = game.story.complete()
+	var reset_y := 856 if complete else 745
+	var card := dialog("Story Journal", reset_y + 152)
 	S.label(card, game.story.TITLE, Rect2(36, 103, 871, 63), 43, ink)
 	S.label(card, "%d/10 quests claimed  ·  %s XP" % [game.data.story_step, digits(game.data.story_xp)],
 		Rect2(37, 174, 870, 48), 28, muted)
@@ -325,8 +328,41 @@ func story_journal() -> void:
 		var replay := button(entry, "Replay" if unlocked else "Locked", Rect2(655, 14, 207, 80), mint,
 			game.story.play.bind(i), 28)
 		replay.disabled = not unlocked
-	if game.story.complete():
+	if complete:
 		button(card, "Replay epilogue", Rect2(35, 745, 882, 90), gold, game.story.play.bind(4), 29)
+	var reset := reset_button(card, Rect2(35, reset_y, 882, 128), true)
+	if focus_reset: reset.grab_focus()
+
+func reset_button(parent: Node, rect: Rect2, from_story: bool) -> Button:
+	var fill := coral.lerp(game.theme_pack.color("accent_coral"), 0.40)
+	var opener := button(parent, "Reset Save (Dev)", rect, fill, Callable(), 34)
+	opener.pressed.connect(confirm_reset.bind(opener, from_story))
+	return opener
+
+func confirm_reset(opener: Button, from_story: bool) -> void:
+	var card := dialog("Restart from Day 1?", 440, false)
+	description(card, "This permanently deletes this shop's progress and custom Clipboard tabs. The Prologue will start again.", 103, 886, 104, 31)
+	var error := description(card, "", 218, 886, 45, 27)
+	reset_confirm_cancel = func():
+		if from_story:
+			story_journal(true)
+		else:
+			close_sub()
+			if is_instance_valid(opener): opener.grab_focus()
+	var cancel := button(card, "Cancel", Rect2(35, 282, 293, 128), tile, dismiss_sub, 34)
+	var fill := gold.lerp(game.theme_pack.color("accent_gold"), 0.28)
+	var restart := button(card, "Restart from Day 1", Rect2(354, 282, 563, 128), fill, func():
+		if not game.reset_save(): error.text = "Could not delete the save. Try again or cancel."
+	, 34)
+	for pair in [[cancel, restart], [restart, cancel]]:
+		var target: NodePath = pair[1].get_path()
+		pair[0].focus_next = target
+		pair[0].focus_previous = target
+		pair[0].focus_neighbor_left = target
+		pair[0].focus_neighbor_right = target
+		pair[0].focus_neighbor_top = target
+		pair[0].focus_neighbor_bottom = target
+	cancel.grab_focus()
 
 func show_dialogue(heading: String, lines: Array, done: Callable) -> void:
 	close_sub()
@@ -404,11 +440,14 @@ func open_page(index: int, note := "") -> void:
 	if not note.is_empty():
 		S.label(pane, note, Rect2(42, 142, 932, 64), 31, ink)
 		from_y = 215
-	S.place(pane, scroll, Rect2(34, from_y, 972, 1291 - from_y))
+	var bottom := 1140 if page == 4 else 1291
+	S.place(pane, scroll, Rect2(34, from_y, 972, bottom - from_y))
 	list = VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 13)
 	scroll.add_child(list)
+	if page == 4:
+		reset_button(pane, Rect2(35, 1165, 970, 128), false)
 	layout()
 	rebuild()
 
@@ -542,19 +581,25 @@ func clipboard_page() -> void:
 func schedule(tab: Dictionary) -> String:
 	return "%s C  ·  Monthly day %d%s" % [digits(tab.amount), tab.day, "  ·  Notice day %d" % tab.notice if tab.notice != tab.day else ""]
 
-func dialog(title: String, height: int) -> Panel:
+func dialog(title: String, height: int, show_close := true) -> Panel:
 	close_sub()
 	sub = shade(0.66, func():
-		if not resume_modal: close_sub()
+		if not resume_modal: dismiss_sub()
 	)
 	sub_card = panel(sub, Rect2(0, 0, 952, height), surface, 38)
 	sub_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	S.label(sub_card, title, Rect2(35, 17, 693, 77), 38, ink)
-	button(sub_card, "Close", Rect2(779, 24, 138, 68), deep, close_sub, 26)
+	if show_close:
+		button(sub_card, "Close", Rect2(779, 24, 138, 68), deep, close_sub, 26)
 	layout()
 	return sub_card
 
+func dismiss_sub() -> void:
+	if reset_confirm_cancel.is_valid(): reset_confirm_cancel.call()
+	else: close_sub()
+
 func close_sub() -> void:
+	reset_confirm_cancel = Callable()
 	editing_tab = false
 	keyboard_height = 0
 	if is_instance_valid(sub):
@@ -679,9 +724,15 @@ func preview(tab: Dictionary) -> void:
 	S.label(notification, "%s C  ·  Monthly due day %d" % [digits(tab.amount), tab.day], Rect2(107, 108, 618, 47), 27, ink)
 	S.label(card, "Preview only  ·  Private notes never appear here", Rect2(76, 615, 798, 48), 23, ink)
 
-func toast(title: String, body: String) -> void:
+func clear_toast() -> void:
 	if toast_anim: toast_anim.kill()
-	if is_instance_valid(toast_card): toast_card.queue_free()
+	if is_instance_valid(toast_card):
+		remove_child(toast_card)
+		toast_card.queue_free()
+	toast_card = null
+
+func toast(title: String, body: String) -> void:
+	clear_toast()
 	toast_card = panel(self, Rect2(0, -144, 1000, 125), surface, 31)
 	toast_card.z_index = 40
 	S.icon(toast_card, game.theme_pack.texture("ui/coin_icon.png"), Rect2(24, 28, 66, 66))

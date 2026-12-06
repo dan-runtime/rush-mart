@@ -61,6 +61,16 @@ static func month_key() -> String:
 	var now := Time.get_date_dict_from_system()
 	return "%04d-%02d" % [now.year, now.month]
 
+func erase() -> Error:
+	if not persist: return OK
+	# Remove fallback copies first so a reload cannot recover the old shop.
+	for candidate: String in [path + ".tmp", path + ".bak", path]:
+		if not FileAccess.file_exists(candidate): continue
+		var result := DirAccess.remove_absolute(candidate)
+		if result != OK: return result
+	if OS.has_feature("web"): JavaScriptBridge.force_fs_sync()
+	return OK
+
 func restore(data: Dictionary) -> void:
 	coins = maxi(0, int(data.get("coins", coins)))
 	customers_served = maxi(0, int(data.get("customers_served", 0)))

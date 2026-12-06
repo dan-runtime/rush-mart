@@ -3,16 +3,32 @@ extends Control
 const S := preload("res://scripts/MartStyle.gd")
 const Art := preload("res://scripts/MartArt.gd")
 const V2 := "res://assets_v2/"
-const HEADERS := ["Decor & facilities", "The shift crew", "Product R&D", "Manager’s Clipboard", "Theme Switcher", "Store Collection Book", "In-Store Gachapon"]
-const KICKERS := ["01   /   MAKE ROOM TO GROW", "02   /   THE PEOPLE ON SHIFT", "03   /   TEST KITCHEN", "04   /   PRIVATE STORE TABS", "LOOK & FEEL   /   COLLECTION", "05   /   CODEX · MENU · CHARMS", "06   /   ZERO-AD CAPSULE MACHINE"]
+const HEADERS := ["Decor & facilities", "The shift crew", "Product R&D", "Manager’s Clipboard", "Settings & Themes", "Store Collection Book", "In-Store Gachapon"]
+const KICKERS := ["01   /   MAKE ROOM TO GROW", "02   /   THE PEOPLE ON SHIFT", "03   /   TEST KITCHEN", "04   /   PRIVATE STORE TABS", "PREFERENCES   /   LOOK & SOUND", "05   /   CODEX · MENU · CHARMS", "06   /   ZERO-AD CAPSULE MACHINE"]
 
 var game: Node
 var top: Control
 var dock: Control
+var rail: Control
 var room_buttons: Array[Button] = []
 var lock_icons: Array[Control] = []
+var room_pill_label: Label
+var star_ribbon_label: Label
+var portrait_ring: Control
 var rank: Label
 var story_button: Button
+var wallet_panel: Panel
+var ticket_panel: Button
+var gacha_rail_btn: Button
+var gacha_rail_dot: Panel
+var gacha_rail_dot_lbl: Label
+var daily_rail_btn: Button
+var event_rail_btn: Button
+var event_rail_lbl: Label
+var dock_dots: Array[Panel] = []
+var last_coins := -1
+var last_tickets := -1
+var bob_time := 0.0
 var quest: Button
 var quest_meta: Label
 var quest_text: Label
@@ -100,17 +116,63 @@ func setup(host: Node) -> void:
 	get_viewport().size_changed.connect(layout)
 	apply_theme()
 
+func cozy_box(fill: Color, radius := 24, border := Color.TRANSPARENT, lip := 6) -> StyleBoxFlat:
+	var b := S.box(fill, radius, ink if border.a == 0 else border)
+	b.border_width_left = 3
+	b.border_width_top = 3
+	b.border_width_right = 3
+	b.border_width_bottom = lip
+	b.shadow_color = Color(ink, 0.20)
+	b.shadow_size = 9
+	b.shadow_offset = Vector2(0, 5)
+	return b
+
+func attach_squash(btn: Button) -> void:
+	btn.pivot_offset = btn.size * 0.5
+	btn.button_down.connect(func():
+		btn.pivot_offset = btn.size * 0.5
+		var tw := btn.create_tween()
+		tw.tween_property(btn, "scale", Vector2(0.93, 0.93), 0.06)
+	)
+	var release := func():
+		btn.pivot_offset = btn.size * 0.5
+		var tw := btn.create_tween()
+		tw.tween_property(btn, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	btn.button_up.connect(release)
+	btn.mouse_exited.connect(release)
+
+func make_dot(parent: Node, pos: Vector2, text := "", fill := Color("#FF5A73")) -> Panel:
+	var dot := Panel.new()
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dot.position = pos
+	var w := 34 if text != "" else 24
+	dot.size = Vector2(w, w)
+	var st := StyleBoxFlat.new()
+	st.bg_color = fill
+	st.set_corner_radius_all(w / 2)
+	st.set_border_width_all(3)
+	st.border_color = surface
+	dot.add_theme_stylebox_override("panel", st)
+	parent.add_child(dot)
+	if text != "":
+		var l := S.label(dot, text, Rect2(0, -1, w, w), 19, Color.WHITE)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return dot
+
 func apply_theme() -> void:
 	var was_theme_picker := page == 4
 	close_page()
-	for layer in [top, dock, toast_card]:
+	for layer in [top, rail, dock, toast_card]:
 		if is_instance_valid(layer):
 			remove_child(layer)
 			layer.queue_free()
 	toast_card = null
 	room_buttons.clear()
 	lock_icons.clear()
+	dock_dots.clear()
 	interactions.clear()
+	last_coins = -1
+	last_tickets = -1
 	surface = game.theme_pack.color("surface")
 	ink = game.theme_pack.color("ink")
 	edge = game.theme_pack.color("border")
@@ -125,105 +187,268 @@ func apply_theme() -> void:
 	skin.set_color("font_placeholder_color", "LineEdit", muted)
 	skin.set_color("caret_color", "LineEdit", ink)
 	theme = skin
+
+	# --- TOP PERIMETER (Floating individual pills, NO solid bar!) ---
 	top = Control.new()
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(top)
-	var summary := panel(top, Rect2(12, 0, 1016, 86), surface, 30)
-	S.label(summary, "RUSH MART", Rect2(20, 6, 236, 40), 29, ink)
-	rank = S.label(summary, "", Rect2(20, 44, 275, 34), 20, muted)
-	var wallet := panel(summary, Rect2(292, 11, 200, 64), gold, 26)
-	S.icon(wallet, game.theme_pack.texture("ui/coin_icon.png"), Rect2(10, 12, 40, 40))
-	money = S.label(wallet, "", Rect2(56, 0, 136, 64), 29, ink)
-	var ticket_btn := button(summary, "", Rect2(500, 11, 136, 64), mint, open_page.bind(6), 26)
+
+	# 1. Mina Circular Portrait Medallion (Top-Left) -> Story Journal & Rank
+	story_button = button(top, "", Rect2(18, 4, 118, 118), surface, story_journal)
+	for st_name in ["normal", "hover", "pressed"]:
+		var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
+		story_button.add_theme_stylebox_override(st_name, cozy_box(col, 59, ink, 7))
+	attach_squash(story_button)
+	story_button.tooltip_text = "Story Journal & Store Rank"
+	S.icon(story_button, game.theme_pack.texture("characters/manager.png"), Rect2(14, 8, 90, 96))
+	portrait_ring = Control.new()
+	portrait_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	S.place(story_button, portrait_ring, Rect2(0, 0, 118, 118))
+	portrait_ring.draw.connect(func():
+		var progress := clampf(float(game.data.story_step) / 10.0, 0.08, 1.0)
+		portrait_ring.draw_arc(Vector2(59, 59), 54, -PI * 0.5, -PI * 0.5 + TAU * progress, 32, game.theme_pack.color("accent_mint"), 5.5, true)
+	)
+	var ribbon := Panel.new()
+	ribbon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ribbon.position = Vector2(4, 90)
+	ribbon.size = Vector2(110, 34)
+	ribbon.add_theme_stylebox_override("panel", cozy_box(gold.lerp(game.theme_pack.color("accent_gold"), 0.45), 16, ink, 4))
+	story_button.add_child(ribbon)
+	star_ribbon_label = S.label(ribbon, "★ 1.0", Rect2(0, -1, 110, 32), 20, ink)
+	star_ribbon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rank = star_ribbon_label
+
+	# 2. Floating Coins Capsule (Oversized Coin icon overlapping left edge)
+	wallet_panel = Panel.new()
+	wallet_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wallet_panel.position = Vector2(178, 18)
+	wallet_panel.size = Vector2(236, 62)
+	wallet_panel.add_theme_stylebox_override("panel", cozy_box(surface, 31, ink, 6))
+	top.add_child(wallet_panel)
+	S.icon(wallet_panel, game.theme_pack.texture("ui/coin_icon.png"), Rect2(-22, -8, 76, 76))
+	money = S.label(wallet_panel, "", Rect2(56, -2, 168, 60), 31, ink)
+	money.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+	# 3. Floating Golden Tickets Capsule (Oversized Ticket icon + green '+' shortcut)
+	ticket_panel = button(top, "", Rect2(460, 18, 198, 62), surface, open_page.bind(6))
+	for st_name in ["normal", "hover", "pressed"]:
+		var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
+		ticket_panel.add_theme_stylebox_override(st_name, cozy_box(col, 31, ink, 6))
+	attach_squash(ticket_panel)
+	ticket_panel.tooltip_text = "Golden Tickets — Open Gachapon"
 	var t_icon := Control.new()
 	t_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	S.place(ticket_btn, t_icon, Rect2(12, 15, 42, 34))
+	S.place(ticket_panel, t_icon, Rect2(-20, -2, 68, 64))
 	t_icon.draw.connect(func():
-		t_icon.draw_style_box(box(gold.lerp(game.theme_pack.color("accent_gold"), 0.5), 7, ink), Rect2(2, 4, 38, 26))
-		t_icon.draw_circle(Vector2(2, 17), 4.5, mint)
-		t_icon.draw_circle(Vector2(40, 17), 4.5, mint)
-		t_icon.draw_circle(Vector2(21, 17), 4.0, ink)
+		var ticket_fill := gold.lerp(game.theme_pack.color("accent_gold"), 0.65)
+		t_icon.draw_style_box(cozy_box(ticket_fill, 12, ink, 5), Rect2(4, 10, 60, 42))
+		t_icon.draw_circle(Vector2(5, 31), 6.5, ink)
+		t_icon.draw_circle(Vector2(63, 31), 6.5, ink)
+		t_icon.draw_circle(Vector2(34, 31), 6.0, surface)
 	)
-	ticket_label = S.label(ticket_btn, "", Rect2(56, 0, 74, 64), 28, ink)
+	ticket_label = S.label(ticket_panel, "", Rect2(52, -2, 92, 60), 30, ink)
 	ticket_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ticket_btn.tooltip_text = "Golden Tickets — Tap to open Gachapon"
-	mute = button(summary, "", Rect2(646, 10, 114, 66), tile, game.toggle_sound, 24)
-	interactions.append(mute)
-	interactions.append(button(summary, "Theme", Rect2(768, 10, 114, 66), tile, open_page.bind(4), 24))
-	story_button = button(summary, "Story", Rect2(890, 10, 114, 66), mint, story_journal, 25)
+	var plus_pill := Panel.new()
+	plus_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plus_pill.position = Vector2(148, 10)
+	plus_pill.size = Vector2(38, 38)
+	plus_pill.add_theme_stylebox_override("panel", cozy_box(mint.lerp(game.theme_pack.color("accent_mint"), 0.55), 19, ink, 3))
+	ticket_panel.add_child(plus_pill)
+	var plus_lbl := S.label(plus_pill, "+", Rect2(0, -3, 38, 38), 26, ink)
+	plus_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+	# 4. Top-Right Circular Settings Gear (Sound + Themes + Reset)
+	var gear_btn := button(top, "", Rect2(924, 10, 96, 96), surface, open_page.bind(4))
+	for st_name in ["normal", "hover", "pressed"]:
+		var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
+		gear_btn.add_theme_stylebox_override(st_name, cozy_box(col, 48, ink, 7))
+	attach_squash(gear_btn)
+	gear_btn.tooltip_text = "Settings, Sound & Themes"
+	var gear_icon := Control.new()
+	gear_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	S.place(gear_btn, gear_icon, Rect2(0, 0, 96, 96))
+	gear_icon.draw.connect(func():
+		var c := Vector2(48, 46)
+		for k in 8:
+			var ang := TAU * float(k) / 8.0
+			var tip := c + Vector2(cos(ang), sin(ang)) * 24.0
+			gear_icon.draw_line(c, tip, ink, 9.0, true)
+		gear_icon.draw_circle(c, 18.0, ink)
+		gear_icon.draw_circle(c, 12.0, gold)
+		gear_icon.draw_circle(c, 6.5, ink)
+	)
+	# Keep mute ref alive for any callers, controlled inside Settings modal too
+	mute = gear_btn
 	interactions.append(story_button)
-	interactions.append(ticket_btn)
-	for i in 4:
-		var b := button(top, game.ROOM_NAMES[i], Rect2(12 + 256 * i, 96, 248, 60), surface, game.visit.bind(i), 27)
-		room_buttons.append(b)
-		interactions.append(b)
-		var lock := Control.new()
-		lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		S.place(b, lock, Rect2(204, 17, 25, 25))
-		lock.draw.connect(func():
-			lock.draw_arc(Vector2(11, 7), 5.5, PI, TAU, 12, ink, 2.8, true)
-			lock.draw_style_box(box(gold, 4, ink), Rect2(3, 7, 17, 14))
-			lock.draw_circle(Vector2(11, 14), 2, ink)
-		)
-		lock_icons.append(lock)
-	quest = button(top, "", Rect2(12, 166, 650, 72), surface, tap_quest)
-	quest_ready = false
-	quest_meta = S.label(quest, "", Rect2(20, 4, 430, 28), 19, muted)
-	quest_text = S.label(quest, "", Rect2(20, 30, 435, 38), 24, ink)
-	quest_badge = S.label(quest, "", Rect2(455, 6, 182, 60), 23, ink)
-	quest_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	interactions.append(quest)
-	event_pill = button(top, "", Rect2(674, 166, 354, 72), gold, tap_event_pill, 23)
-	event_pill.visible = false
-	interactions.append(event_pill)
-	var fever_back := panel(top, Rect2(220, 248, 600, 48), coral, 20)
-	fever = S.label(fever_back, "", Rect2(0, 0, 600, 48), 23, ink)
+	interactions.append(gear_btn) # interactions[1] opens page 4 (Settings & Themes)!
+	interactions.append(ticket_panel)
+
+	# 5. Compact Translucent Room Switcher Pill (< Main Mart >) right below Coins
+	var room_bar := Panel.new()
+	room_bar.position = Vector2(158, 92)
+	room_bar.size = Vector2(288, 48)
+	var r_style := cozy_box(Color(surface, 0.90), 24, ink, 4)
+	room_bar.add_theme_stylebox_override("panel", r_style)
+	top.add_child(room_bar)
+	var prev_btn := button(room_bar, "‹", Rect2(4, 2, 54, 40), Color.TRANSPARENT, func(): cycle_room(-1), 28)
+	var next_btn := button(room_bar, "›", Rect2(230, 2, 54, 40), Color.TRANSPARENT, func(): cycle_room(1), 28)
+	for rb in [prev_btn, next_btn]:
+		for st_name in ["normal", "hover", "pressed"]:
+			rb.add_theme_stylebox_override(st_name, StyleBoxEmpty.new())
+		interactions.append(rb)
+	room_pill_label = S.label(room_bar, "Main Mart", Rect2(56, 0, 176, 44), 23, ink)
+	room_pill_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# Keep room_buttons populated cleanly with 4 lightweight hidden refs if needed, or expose prev/next
+	room_buttons = [prev_btn, next_btn]
+
+	# 6. Sleek Golden Fever Progress Bar (only visible during Fever!)
+	var fever_back := Panel.new()
+	fever_back.position = Vector2(462, 92)
+	fever_back.size = Vector2(360, 48)
+	fever_back.add_theme_stylebox_override("panel", cozy_box(coral.lerp(game.theme_pack.color("accent_gold"), 0.55), 24, ink, 5))
+	top.add_child(fever_back)
+	fever = S.label(fever_back, "", Rect2(0, -1, 360, 46), 23, ink)
 	fever.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+	# --- RIGHT SIDE-RAIL (Floating Circular Game Badges!) ---
+	rail = Control.new()
+	rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(rail)
+
+	# Badge 1: Gachapon Capsule (always visible)
+	gacha_rail_btn = button(rail, "", Rect2(0, 0, 96, 96), surface, open_page.bind(6))
+	for st_name in ["normal", "hover", "pressed"]:
+		var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
+		gacha_rail_btn.add_theme_stylebox_override(st_name, cozy_box(col, 48, ink, 7))
+	attach_squash(gacha_rail_btn)
+	gacha_rail_btn.tooltip_text = "In-Store Gachapon"
+	var cap := Control.new()
+	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	S.place(gacha_rail_btn, cap, Rect2(14, 10, 68, 68))
+	cap.draw.connect(func():
+		cap.draw_circle(Vector2(34, 34), 25, ink)
+		cap.draw_circle(Vector2(34, 34), 22, coral.lerp(game.theme_pack.color("accent_coral"), 0.55))
+		cap.draw_arc(Vector2(34, 34), 22, 0, PI, 20, surface, 18.0)
+		cap.draw_arc(Vector2(34, 34), 23.5, 0, TAU, 24, ink, 3.5, true)
+		cap.draw_line(Vector2(11, 34), Vector2(57, 34), ink, 3.5)
+		cap.draw_circle(Vector2(34, 34), 7, gold.lerp(game.theme_pack.color("accent_gold"), 0.6))
+		cap.draw_arc(Vector2(34, 34), 7, 0, TAU, 16, ink, 2.5, true)
+	)
+	var g_tag := Panel.new()
+	g_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	g_tag.position = Vector2(4, 74)
+	g_tag.size = Vector2(88, 28)
+	g_tag.add_theme_stylebox_override("panel", cozy_box(surface, 13, ink, 3))
+	gacha_rail_btn.add_child(g_tag)
+	var g_lbl := S.label(g_tag, "Gacha", Rect2(0, -2, 88, 28), 18, ink)
+	g_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gacha_rail_dot = make_dot(gacha_rail_btn, Vector2(64, -4), "2")
+	gacha_rail_dot_lbl = gacha_rail_dot.get_child(0)
+	interactions.append(gacha_rail_btn)
+
+	# Badge 2: Daily Gift Box (contextual: hides once claimed!)
+	daily_rail_btn = button(rail, "", Rect2(0, 122, 96, 96), gold, func(): game.events.claim_daily())
+	for st_name in ["normal", "hover", "pressed"]:
+		var col := gold.lightened(0.08) if st_name == "hover" else (gold.darkened(0.06) if st_name == "pressed" else gold)
+		daily_rail_btn.add_theme_stylebox_override(st_name, cozy_box(col, 48, ink, 7))
+	attach_squash(daily_rail_btn)
+	daily_rail_btn.tooltip_text = "Claim Daily Gift!"
+	var gift_icon := Control.new()
+	gift_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	S.place(daily_rail_btn, gift_icon, Rect2(14, 12, 68, 64))
+	gift_icon.draw.connect(func():
+		gift_icon.draw_style_box(cozy_box(coral.lerp(game.theme_pack.color("accent_coral"), 0.55), 8, ink, 4), Rect2(12, 24, 44, 34))
+		gift_icon.draw_style_box(cozy_box(surface, 6, ink, 3), Rect2(8, 16, 52, 13))
+		gift_icon.draw_rect(Rect2(30, 16, 8, 42), gold.lerp(game.theme_pack.color("accent_gold"), 0.6))
+		gift_icon.draw_circle(Vector2(26, 13), 7, coral.lerp(game.theme_pack.color("accent_coral"), 0.55))
+		gift_icon.draw_circle(Vector2(42, 13), 7, coral.lerp(game.theme_pack.color("accent_coral"), 0.55))
+	)
+	var d_tag := Panel.new()
+	d_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	d_tag.position = Vector2(6, 74)
+	d_tag.size = Vector2(84, 28)
+	d_tag.add_theme_stylebox_override("panel", cozy_box(surface, 13, ink, 3))
+	daily_rail_btn.add_child(d_tag)
+	var d_lbl := S.label(d_tag, "Gift!", Rect2(0, -2, 84, 28), 18, ink)
+	d_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	make_dot(daily_rail_btn, Vector2(66, -4), "!")
+	interactions.append(daily_rail_btn)
+
+	# Badge 3: Live Event (Scooter Delivery or Food Critic)
+	event_rail_btn = button(rail, "", Rect2(0, 244, 96, 96), mint, tap_event_pill)
+	for st_name in ["normal", "hover", "pressed"]:
+		var col := mint.lightened(0.08) if st_name == "hover" else (mint.darkened(0.06) if st_name == "pressed" else mint)
+		event_rail_btn.add_theme_stylebox_override(st_name, cozy_box(col, 48, ink, 7))
+	attach_squash(event_rail_btn)
+	S.icon(event_rail_btn, game.theme_pack.texture("ui/icon_ramen.png"), Rect2(18, 12, 60, 60))
+	var e_tag := Panel.new()
+	e_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	e_tag.position = Vector2(-4, 74)
+	e_tag.size = Vector2(104, 28)
+	e_tag.add_theme_stylebox_override("panel", cozy_box(gold, 13, ink, 3))
+	event_rail_btn.add_child(e_tag)
+	event_rail_lbl = S.label(e_tag, "30s", Rect2(0, -2, 104, 28), 18, ink)
+	event_rail_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	make_dot(event_rail_btn, Vector2(66, -4), "!")
+	event_rail_btn.visible = false
+	event_pill = event_rail_btn
+	interactions.append(event_rail_btn)
+
+	# --- BOTTOM THUMB-ZONE (Floating Quest Strip + 5 Tactile Cozy Dock Buttons) ---
 	dock = Control.new()
 	dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dock)
+
+	# Floating Quest Strip directly above the 5-button dock (natural thumb reach!)
+	quest = button(dock, "", Rect2(20, -86, 1000, 72), surface, tap_quest)
+	for st_name in ["normal", "hover", "pressed"]:
+		var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
+		quest.add_theme_stylebox_override(st_name, cozy_box(col, 32, ink, 6))
+	attach_squash(quest)
+	quest_ready = false
+	quest_meta = S.label(quest, "", Rect2(24, 4, 650, 26), 19, muted)
+	quest_text = S.label(quest, "", Rect2(24, 28, 660, 38), 25, ink)
+	quest_badge = S.label(quest, "", Rect2(710, 6, 268, 56), 24, ink)
+	quest_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	interactions.append(quest)
+
 	var dock_items := [
 		["Decor", 0, "props/snack_shelf_front.png"],
 		["Staff", 1, "characters/manager.png"],
 		["Book", 5, "ui/icon_ramen.png"],
-		["Gacha", 6, ""],
 		["R&D", 2, "ui/token_crate.png"],
-		["Clipboard", 3, "ui/clipboard_icon.png"]
+		["Tabs", 3, "ui/clipboard_icon.png"]
 	]
 	for i in dock_items.size():
 		var item: Array = dock_items[i]
 		var target_page: int = item[1]
-		var b := button(dock, "", Rect2(8 + 172 * i, 0, 162, 134), surface, open_page.bind(target_page))
+		var b := button(dock, "", Rect2(18 + 202 * i, 0, 192, 134), surface, open_page.bind(target_page))
+		for st_name in ["normal", "hover", "pressed"]:
+			var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
+			b.add_theme_stylebox_override(st_name, cozy_box(col, 30, ink, 7))
+		attach_squash(b)
 		interactions.append(b)
 		b.tooltip_text = HEADERS[target_page]
-		if item[2] != "":
-			S.icon(b, game.theme_pack.texture(item[2]), Rect2(44, 10, 74, 66))
-		else:
-			# Custom painted Gachapon capsule icon
-			var cap := Control.new()
-			cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			S.place(b, cap, Rect2(44, 10, 74, 66))
-			cap.draw.connect(func():
-				cap.draw_circle(Vector2(37, 34), 26, ink)
-				cap.draw_circle(Vector2(37, 34), 23, coral.lerp(game.theme_pack.color("accent_coral"), 0.45))
-				cap.draw_rect(Rect2(14, 34, 46, 24), surface)
-				cap.draw_circle(Vector2(37, 34), 23, Color(0, 0, 0, 0))
-				cap.draw_arc(Vector2(37, 34), 23, 0, PI, 20, surface, 18.0)
-				cap.draw_arc(Vector2(37, 34), 24.5, 0, TAU, 24, ink, 3.5, true)
-				cap.draw_line(Vector2(13, 34), Vector2(61, 34), ink, 3.5)
-				cap.draw_circle(Vector2(37, 34), 7, gold.lerp(game.theme_pack.color("accent_gold"), 0.5))
-				cap.draw_arc(Vector2(37, 34), 7, 0, TAU, 16, ink, 2.5, true)
-			)
-		var title := S.label(b, item[0], Rect2(0, 82, 162, 44), 24, ink)
+		S.icon(b, game.theme_pack.texture(item[2]), Rect2(56, 10, 80, 72))
+		var title := S.label(b, item[0], Rect2(0, 86, 192, 42), 25, ink)
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	# A short room-specific cue, with no persistent bottom panel.
-	var hint_back := panel(dock, Rect2(126, -66, 788, 48), surface, 22)
-	tip = S.label(hint_back, "", Rect2(8, 0, 772, 48), 25, ink)
+		var dot := make_dot(b, Vector2(158, -4))
+		dot.visible = false
+		dock_dots.append(dot)
+
+	# Room cue toast above Quest strip
+	var hint_back := panel(dock, Rect2(140, -148, 760, 48), surface, 22)
+	tip = S.label(hint_back, "", Rect2(8, 0, 744, 48), 23, ink)
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_back.modulate.a = 0
 	layout()
 	update_live()
 	if was_theme_picker: open_page(4)
+
+func cycle_room(delta: int) -> void:
+	var count: int = game.ROOM_NAMES.size()
+	var next_room: int = (game.current_room + delta + count) % count
+	game.visit(next_room)
 
 func blocks_world(at: Vector2) -> bool:
 	if is_overlay_open(): return true
@@ -231,7 +456,13 @@ func blocks_world(at: Vector2) -> bool:
 		if control.is_visible_in_tree() and control.get_global_rect().has_point(at): return true
 	return false
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	bob_time += delta
+	if is_instance_valid(daily_rail_btn) and daily_rail_btn.visible:
+		daily_rail_btn.position.y = 122.0 + sin(bob_time * 4.2) * 5.0
+	if is_instance_valid(event_rail_btn) and event_rail_btn.visible:
+		var base_y := 244.0 if (is_instance_valid(daily_rail_btn) and daily_rail_btn.visible) else 122.0
+		event_rail_btn.position.y = base_y + sin(bob_time * 4.8) * 5.0
 	if not editing_tab or not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD): return
 	var current := DisplayServer.virtual_keyboard_get_height()
 	if current != keyboard_height:
@@ -249,8 +480,10 @@ func layout() -> void:
 		var ratio := viewport.y / maxf(window_size.y, 1.0)
 		safe_top = maxf(0.0, safe.position.y) * ratio
 		safe_bottom = maxf(0.0, window_size.y - safe.end.y) * ratio
-	top.position = Vector2(left, 24 + safe_top)
-	dock.position = Vector2(left, viewport.y - 165 - safe_bottom)
+	top.position = Vector2(left, 20 + safe_top)
+	if is_instance_valid(rail):
+		rail.position = Vector2(left + 924, 146 + safe_top)
+	dock.position = Vector2(left, viewport.y - 160 - safe_bottom)
 	if is_instance_valid(pane):
 		pane.position = Vector2(left, (viewport.y - pane.size.y) * 0.5)
 	if is_instance_valid(sub_card):
@@ -263,34 +496,74 @@ func layout() -> void:
 	if is_instance_valid(toast_card):
 		toast_card.position.x = left + 20
 
+func pop_widget(node: Control) -> void:
+	if not is_instance_valid(node): return
+	node.pivot_offset = node.size * 0.5
+	var tw := node.create_tween()
+	tw.tween_property(node, "scale", Vector2(1.12, 1.12), 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(node, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
 func update_live() -> void:
 	if not is_instance_valid(money): return
-	rank.text = "%s · ★%.1f · %s XP" % [game.rank_name(), game.data.store_stars, digits(game.data.story_xp)]
+	if is_instance_valid(star_ribbon_label):
+		star_ribbon_label.text = "★ %.1f" % game.data.store_stars
+	if is_instance_valid(portrait_ring):
+		portrait_ring.queue_redraw()
 	update_quest()
+	if last_coins >= 0 and game.data.coins > last_coins:
+		pop_widget(wallet_panel)
+	last_coins = game.data.coins
 	money.text = digits(game.data.coins)
+	if last_tickets >= 0 and game.data.tickets > last_tickets:
+		pop_widget(ticket_panel)
+	last_tickets = game.data.tickets
 	if is_instance_valid(ticket_label):
 		ticket_label.text = "%d" % game.data.tickets
-	mute.text = "Sound" if game.data.sound_enabled else "Muted"
-	mute.tooltip_text = "Toggle sound"
+	if is_instance_valid(gacha_rail_dot):
+		gacha_rail_dot.visible = game.data.tickets > 0
+		gacha_rail_dot_lbl.text = str(mini(99, game.data.tickets))
+	if is_instance_valid(room_pill_label) and game.current_room >= 0:
+		room_pill_label.text = game.ROOM_NAMES[game.current_room]
 	update_event_pill()
 	fever.get_parent().visible = game.fever > 0
-	fever.get_parent().position.y = 248
-	fever.text = "Rush Hour Fever   /   2× checkout   /   %ds" % ceili(game.fever)
-	for i in room_buttons.size():
-		var active: bool = game.current_room == i
-		var locked: bool = not game.room_open(i)
-		lock_icons[i].visible = locked
-		var fill := mint if active else (tile if locked else surface)
-		var b := room_buttons[i]
-		b.toggle_mode = true
-		b.set_pressed_no_signal(active)
-		var modes := {"normal": fill, "hover": fill.lightened(0.12), "pressed": fill.darkened(0.08)}
-		for mode: String in modes:
-			var style := box(modes[mode], 30)
-			if locked: style.content_margin_right = 43
-			b.add_theme_stylebox_override(mode, style)
+	fever.text = "2× FEVER  ·  %ds" % ceili(game.fever)
+	update_dock_dots()
 	for check in checks:
 		if is_instance_valid(check.button): check.button.disabled = check.test.call()
+
+func update_dock_dots() -> void:
+	if dock_dots.size() < 5: return
+	# 0: Decor affordable
+	var can_decor := false
+	for i in game.DECOR.size():
+		if game.decor_block(i) == "" and game.data.coins >= game.DECOR[i][1]:
+			can_decor = true
+			break
+	dock_dots[0].visible = can_decor
+	# 1: Staff hire/train affordable
+	var can_staff := false
+	for i in game.STAFF.size():
+		if game.room_open(game.STAFF[i][3]) and game.data.staff[i] < 3 and game.data.coins >= game.staff_cost(i):
+			can_staff = true
+			break
+	dock_dots[1].visible = can_staff
+	# 2: Book (Menu upgrade affordable)
+	var can_menu := false
+	for item: Dictionary in game.menu.ITEMS:
+		if game.menu.can_upgrade(item.id):
+			can_menu = true
+			break
+	dock_dots[2].visible = can_menu
+	# 3: R&D free crate available + board space
+	dock_dots[3].visible = game.data.crates > 0 and game.data.board.has("")
+	# 4: Clipboard unsettled tab due/notice today
+	var today: int = int(Time.get_date_dict_from_system().day)
+	var due_today := false
+	for tab: Dictionary in game.data.expenses:
+		if not tab.settled and (tab.day == today or tab.notice == today):
+			due_today = true
+			break
+	dock_dots[4].visible = due_today
 
 func show_room_tip(index: int) -> void:
 	if tip_tween: tip_tween.kill()
@@ -361,8 +634,8 @@ func update_quest() -> void:
 		quest_ready = ready
 		var fill := gold if ready else surface
 		for mode in ["normal", "hover", "pressed"]:
-			var color := fill.lightened(0.12) if mode == "hover" else (fill.darkened(0.08) if mode == "pressed" else fill)
-			quest.add_theme_stylebox_override(mode, box(color, 42))
+			var color := fill.lightened(0.10) if mode == "hover" else (fill.darkened(0.06) if mode == "pressed" else fill)
+			quest.add_theme_stylebox_override(mode, cozy_box(color, 32, ink, 6))
 
 func story_journal(focus_reset := false) -> void:
 	game.cancel_gesture()
@@ -801,6 +1074,14 @@ func toast(title: String, body: String) -> void:
 	toast_anim.tween_callback(toast_card.queue_free)
 
 func theme_page() -> void:
+	var sound_row := row(104)
+	S.label(sound_row, "Cozy Audio & Lo-Fi BGM", Rect2(24, 14, 580, 42), 30, ink)
+	S.label(sound_row, "Sound effects & ambient cafe music", Rect2(24, 54, 580, 36), 22, muted)
+	button(sound_row, "Sound: ON" if game.data.sound_enabled else "Sound: MUTED", Rect2(660, 18, 270, 68),
+		mint if game.data.sound_enabled else tile, func():
+			game.toggle_sound()
+			refresh_page()
+	, 25)
 	var palettes := [[mint, gold, coral], [Color("#BD89F4"), Color("#73D8DF"), Color("#F985C6")],
 		[Color("#C48E65"), Color("#E4B766"), Color("#8EA887")]]
 	for i in game.theme_pack.CARDS.size():
@@ -824,22 +1105,17 @@ func theme_page() -> void:
 	S.label(note, "Themes change the look, not your shop progress.", Rect2(23, 12, 908, 75), 28, muted)
 
 func update_event_pill() -> void:
-	if not is_instance_valid(event_pill): return
+	if is_instance_valid(daily_rail_btn):
+		daily_rail_btn.visible = game.events.daily_ready()
+	if not is_instance_valid(event_rail_btn): return
 	if game.events.delivery_active:
-		event_pill.visible = true
-		event_pill.text = "Delivery!  %ds  ›" % ceili(game.events.delivery_timer)
+		event_rail_btn.visible = true
+		event_rail_lbl.text = "%ds!" % ceili(game.events.delivery_timer)
 	elif game.events.critic_ready:
-		event_pill.visible = true
-		event_pill.text = "Critic Review!  ›"
-	elif game.events.daily_ready():
-		event_pill.visible = true
-		event_pill.text = "Daily Gift!  ›"
+		event_rail_btn.visible = true
+		event_rail_lbl.text = "Critic!"
 	else:
-		event_pill.visible = false
-	if is_instance_valid(quest):
-		var wide := not event_pill.visible
-		quest.size.x = 1016 if wide else 650
-		quest_badge.position.x = 816 if wide else 455
+		event_rail_btn.visible = false
 
 func tap_event_pill() -> void:
 	if game.events.delivery_active:

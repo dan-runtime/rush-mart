@@ -218,7 +218,7 @@ func run() -> void:
 
 	var theme_button: Button = game.hud.interactions[1]
 	click(theme_button.get_global_rect().get_center())
-	expect(game.hud.page == 4 and game.hud.list.get_child_count() == 4, "Theme opens one active and two preview cards")
+	expect(game.hud.page == 4 and game.hud.list.get_child_count() == 5, "Settings & Themes opens sound toggle, one active and two preview cards")
 	var coins: int = game.data.coins
 	expect(not game.theme_pack.activate("cyberpunk_night_shift"), "unshipped themes cannot be activated")
 	expect(game.data.coins == coins and game.current_room == 1, "themes do not change money or room")
@@ -228,8 +228,8 @@ func run() -> void:
 	click_world(game.rooms[1].doorway("staff_passage").get_center())
 	expect(game.hud.page == 0 and game.current_room == 1, "locked staff passage opens Decor")
 	game.hud.close_page()
-	click(game.hud.room_buttons[2].get_global_rect().get_center())
-	expect(game.hud.page == 0 and game.current_room == 1, "locked pills follow the same policy")
+	click(game.hud.room_buttons[1].get_global_rect().get_center())
+	expect(game.hud.page == 0 and game.current_room == 1, "cycling to a locked room opens Decor")
 	game.hud.close_page()
 
 	for i in 8: mouse(Vector2(540, 960), true, MOUSE_BUTTON_WHEEL_UP)
@@ -260,7 +260,7 @@ func run() -> void:
 	var tall: Vector2 = root.get_visible_rect().size
 	if DisplayServer.get_name() != "headless":
 		expect(tall.y > 2300 and is_equal_approx(tall.x, 1080.0), "19.5:9 extends vertical space without narrowing the scene")
-	expect(game.hud.quest.get_global_rect().end.y < 400, "the slim quest pill stays directly below the room switcher")
+	expect(game.hud.quest.get_global_rect().end.y <= game.hud.dock.global_position.y, "the thumb-zone quest strip sits cleanly above the bottom dock")
 	await capture("tall")
 	root.size = Vector2i(450, 800)
 	await process_frame

@@ -79,6 +79,8 @@ var saved_views := {}
 var line: Array[Customer] = []
 var shopper: Customer
 var fever := 0.0
+var rush_charge := 0
+const RUSH_GOAL := 8
 var combo := 0
 var combo_wait := 0.0
 var spawn_wait := 0.35
@@ -195,6 +197,7 @@ func reset_save() -> bool:
 	saved_views.clear()
 	merge_selection = -1
 	fever = 0.0
+	rush_charge = 0
 	combo = 0
 	combo_wait = 0.0
 	spawn_wait = 0.35
@@ -545,6 +548,8 @@ func scan() -> void:
 	var raw_pay: float = float((base_price + data.staff[0] * 4) * (2 if c.vip else 1) * (2 if fever > 0 else 1) + (combo - 1) * 5)
 	var pay: int = roundi(raw_pay * codex.coin_multiplier() * gacha.coin_bonus_multiplier())
 	data.customers_served += 1
+	if fever <= 0.0:
+		rush_charge = mini(RUSH_GOAL, rush_charge + 1)
 	if c.regular_id != "":
 		codex.record_visit(c.regular_id)
 	if randf() < (0.25 + codex.tip_bonus_chance()):
@@ -628,6 +633,22 @@ func claim_delivery(key: String) -> void:
 	rooms[3].bounce(rooms[3].props[key])
 	rooms[3].popup(at, "+1 free R&D crate")
 	commit("upgrade")
+
+func idle_rate_per_min() -> int:
+	var ratings := pillars()
+	var base := float(ratings.x + ratings.y) / 5.0
+	var mult := codex.coin_multiplier() * gacha.coin_bonus_multiplier() * (2.0 if fever > 0.0 else 1.0)
+	return maxi(1, roundi(base * mult))
+
+func trigger_rush_boost() -> bool:
+	if rush_charge < RUSH_GOAL or fever > 0.0: return false
+	rush_charge = 0
+	fever = 20.0
+	data.fevers_triggered += 1
+	spawn_wait = 0.0
+	commit("fever")
+	hud.toast("COZY RUSH 2×!", "20s of double checkout coins & super-fast shoppers!")
+	return true
 
 func pillars() -> Vector3i:
 	return Vector3i(5 + data.decor.count(true) * 9, 5 + (data.staff[0] + data.staff[1] + data.staff[2] + data.staff[3]) * 6, 5 + 18 * data.recipes.size() + data.cafe_rating)

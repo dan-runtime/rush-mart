@@ -10,15 +10,22 @@ var game: Node
 var top: Control
 var dock: Control
 var rail: Control
+var left_rail: Control
 var room_buttons: Array[Button] = []
 var lock_icons: Array[Control] = []
 var room_pill_label: Label
+var income_rate_label: Label
 var star_ribbon_label: Label
 var portrait_ring: Control
 var rank: Label
 var story_button: Button
 var wallet_panel: Panel
 var ticket_panel: Button
+var rush_rail_btn: Button
+var rush_rail_ring: Control
+var rush_rail_lbl: Label
+var rush_rail_dot: Panel
+var quest_check_badge: Panel
 var gacha_rail_btn: Button
 var gacha_rail_dot: Panel
 var gacha_rail_dot_lbl: Label
@@ -117,14 +124,15 @@ func setup(host: Node) -> void:
 	apply_theme()
 
 func cozy_box(fill: Color, radius := 24, border := Color.TRANSPARENT, lip := 6) -> StyleBoxFlat:
-	var b := S.box(fill, radius, ink if border.a == 0 else border)
+	var warm_wood := Color("#8C6249")
+	var b := S.box(fill, radius, warm_wood if border.a == 0 else border)
 	b.border_width_left = 3
 	b.border_width_top = 3
 	b.border_width_right = 3
 	b.border_width_bottom = lip
-	b.shadow_color = Color(ink, 0.20)
-	b.shadow_size = 9
-	b.shadow_offset = Vector2(0, 5)
+	b.shadow_color = Color(warm_wood, 0.22)
+	b.shadow_size = 12
+	b.shadow_offset = Vector2(0, 6)
 	return b
 
 func attach_squash(btn: Button) -> void:
@@ -162,7 +170,7 @@ func make_dot(parent: Node, pos: Vector2, text := "", fill := Color("#FF5A73")) 
 func apply_theme() -> void:
 	var was_theme_picker := page == 4
 	close_page()
-	for layer in [top, rail, dock, toast_card]:
+	for layer in [top, rail, left_rail, dock, toast_card]:
 		if is_instance_valid(layer):
 			remove_child(layer)
 			layer.queue_free()
@@ -218,16 +226,29 @@ func apply_theme() -> void:
 	star_ribbon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	rank = star_ribbon_label
 
-	# 2. Floating Coins Capsule (Oversized Coin icon overlapping left edge)
+	# 2. Floating Coins Capsule (Oversized Coin icon + Live Idle Rate Ticker beneath)
 	wallet_panel = Panel.new()
 	wallet_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	wallet_panel.position = Vector2(178, 18)
-	wallet_panel.size = Vector2(236, 62)
-	wallet_panel.add_theme_stylebox_override("panel", cozy_box(surface, 31, ink, 6))
+	wallet_panel.position = Vector2(178, 12)
+	wallet_panel.size = Vector2(236, 60)
+	wallet_panel.add_theme_stylebox_override("panel", cozy_box(surface, 30, Color.TRANSPARENT, 6))
 	top.add_child(wallet_panel)
-	S.icon(wallet_panel, game.theme_pack.texture("ui/coin_icon.png"), Rect2(-22, -8, 76, 76))
-	money = S.label(wallet_panel, "", Rect2(56, -2, 168, 60), 31, ink)
+	S.icon(wallet_panel, game.theme_pack.texture("ui/coin_icon.png"), Rect2(-22, -9, 76, 76))
+	money = S.label(wallet_panel, "", Rect2(56, -2, 168, 58), 31, ink)
 	money.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var rate_pill := Panel.new()
+	rate_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rate_pill.position = Vector2(214, 75)
+	rate_pill.size = Vector2(170, 30)
+	var rate_st := StyleBoxFlat.new()
+	rate_st.bg_color = Color(surface, 0.88)
+	rate_st.set_corner_radius_all(15)
+	rate_st.set_border_width_all(2)
+	rate_st.border_color = Color("#8C6249")
+	rate_pill.add_theme_stylebox_override("panel", rate_st)
+	top.add_child(rate_pill)
+	income_rate_label = S.label(rate_pill, "+2 C/min", Rect2(0, -1, 170, 30), 18, ink)
+	income_rate_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	# 3. Floating Golden Tickets Capsule (Oversized Ticket icon + green '+' shortcut)
 	ticket_panel = button(top, "", Rect2(460, 18, 198, 62), surface, open_page.bind(6))
@@ -283,32 +304,70 @@ func apply_theme() -> void:
 	interactions.append(gear_btn) # interactions[1] opens page 4 (Settings & Themes)!
 	interactions.append(ticket_panel)
 
-	# 5. Compact Translucent Room Switcher Pill (< Main Mart >) right below Coins
+	# 5. Compact Translucent Room Switcher Pill (< Main Mart >) right below Tickets
 	var room_bar := Panel.new()
-	room_bar.position = Vector2(158, 92)
-	room_bar.size = Vector2(288, 48)
-	var r_style := cozy_box(Color(surface, 0.90), 24, ink, 4)
+	room_bar.position = Vector2(442, 88)
+	room_bar.size = Vector2(252, 44)
+	var r_style := cozy_box(Color(surface, 0.90), 22, Color.TRANSPARENT, 4)
 	room_bar.add_theme_stylebox_override("panel", r_style)
 	top.add_child(room_bar)
-	var prev_btn := button(room_bar, "‹", Rect2(4, 2, 54, 40), Color.TRANSPARENT, func(): cycle_room(-1), 28)
-	var next_btn := button(room_bar, "›", Rect2(230, 2, 54, 40), Color.TRANSPARENT, func(): cycle_room(1), 28)
+	var prev_btn := button(room_bar, "‹", Rect2(4, 0, 48, 38), Color.TRANSPARENT, func(): cycle_room(-1), 27)
+	var next_btn := button(room_bar, "›", Rect2(200, 0, 48, 38), Color.TRANSPARENT, func(): cycle_room(1), 27)
 	for rb in [prev_btn, next_btn]:
 		for st_name in ["normal", "hover", "pressed"]:
 			rb.add_theme_stylebox_override(st_name, StyleBoxEmpty.new())
 		interactions.append(rb)
-	room_pill_label = S.label(room_bar, "Main Mart", Rect2(56, 0, 176, 44), 23, ink)
+	room_pill_label = S.label(room_bar, "Main Mart", Rect2(48, -1, 156, 40), 22, ink)
 	room_pill_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	# Keep room_buttons populated cleanly with 4 lightweight hidden refs if needed, or expose prev/next
 	room_buttons = [prev_btn, next_btn]
 
 	# 6. Sleek Golden Fever Progress Bar (only visible during Fever!)
 	var fever_back := Panel.new()
-	fever_back.position = Vector2(462, 92)
-	fever_back.size = Vector2(360, 48)
-	fever_back.add_theme_stylebox_override("panel", cozy_box(coral.lerp(game.theme_pack.color("accent_gold"), 0.55), 24, ink, 5))
+	fever_back.position = Vector2(178, 114)
+	fever_back.size = Vector2(248, 42)
+	fever_back.add_theme_stylebox_override("panel", cozy_box(coral.lerp(game.theme_pack.color("accent_gold"), 0.55), 21, Color.TRANSPARENT, 4))
 	top.add_child(fever_back)
-	fever = S.label(fever_back, "", Rect2(0, -1, 360, 46), 23, ink)
+	fever = S.label(fever_back, "", Rect2(0, -1, 248, 40), 21, ink)
 	fever.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+	# --- LEFT SIDE-RAIL (Zero-Ad Cozy 2x Rush Boost Meter!) ---
+	left_rail = Control.new()
+	left_rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(left_rail)
+	rush_rail_btn = button(left_rail, "", Rect2(0, 0, 96, 96), surface, func(): game.trigger_rush_boost())
+	for st_name in ["normal", "hover", "pressed"]:
+		var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
+		rush_rail_btn.add_theme_stylebox_override(st_name, cozy_box(col, 48, Color.TRANSPARENT, 7))
+	attach_squash(rush_rail_btn)
+	rush_rail_btn.tooltip_text = "Serve shoppers to charge Free 2× Cozy Rush!"
+	rush_rail_ring = Control.new()
+	rush_rail_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	S.place(rush_rail_btn, rush_rail_ring, Rect2(0, 0, 96, 96))
+	rush_rail_ring.draw.connect(func():
+		var pct := clampf(float(game.rush_charge) / float(game.RUSH_GOAL), 0.0, 1.0)
+		rush_rail_ring.draw_arc(Vector2(48, 46), 41, 0, TAU, 28, Color(edge, 0.55), 5.5, true)
+		if pct > 0.0:
+			rush_rail_ring.draw_arc(Vector2(48, 46), 41, -PI * 0.5, -PI * 0.5 + TAU * pct, 28,
+				game.theme_pack.color("accent_gold"), 6.0, true)
+		# Crisp golden lightning bolt icon in center
+		var bolt := PackedVector2Array([
+			Vector2(52, 20), Vector2(34, 48), Vector2(46, 48),
+			Vector2(42, 70), Vector2(62, 40), Vector2(49, 40)
+		])
+		rush_rail_ring.draw_colored_polygon(bolt, gold.lerp(game.theme_pack.color("accent_gold"), 0.65) if pct >= 1.0 else tile)
+		rush_rail_ring.draw_polyline(bolt + PackedVector2Array([bolt[0]]), ink, 2.5, true)
+	)
+	var rush_tag := Panel.new()
+	rush_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rush_tag.position = Vector2(2, 74)
+	rush_tag.size = Vector2(92, 28)
+	rush_tag.add_theme_stylebox_override("panel", cozy_box(surface, 13, Color.TRANSPARENT, 3))
+	rush_rail_btn.add_child(rush_tag)
+	rush_rail_lbl = S.label(rush_tag, "0/8", Rect2(0, -2, 92, 28), 18, ink)
+	rush_rail_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rush_rail_dot = make_dot(rush_rail_btn, Vector2(64, -4), "2×", Color("#00C48C"))
+	rush_rail_dot.visible = false
+	interactions.append(rush_rail_btn)
 
 	# --- RIGHT SIDE-RAIL (Floating Circular Game Badges!) ---
 	rail = Control.new()
@@ -403,11 +462,19 @@ func apply_theme() -> void:
 	quest = button(dock, "", Rect2(20, -86, 1000, 72), surface, tap_quest)
 	for st_name in ["normal", "hover", "pressed"]:
 		var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
-		quest.add_theme_stylebox_override(st_name, cozy_box(col, 32, ink, 6))
+		quest.add_theme_stylebox_override(st_name, cozy_box(col, 32, Color.TRANSPARENT, 6))
 	attach_squash(quest)
 	quest_ready = false
-	quest_meta = S.label(quest, "", Rect2(24, 4, 650, 26), 19, muted)
-	quest_text = S.label(quest, "", Rect2(24, 28, 660, 38), 25, ink)
+	quest_check_badge = Panel.new()
+	quest_check_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	quest_check_badge.position = Vector2(14, 12)
+	quest_check_badge.size = Vector2(46, 46)
+	quest_check_badge.add_theme_stylebox_override("panel", cozy_box(tile, 23, Color.TRANSPARENT, 3))
+	quest.add_child(quest_check_badge)
+	var qc_lbl := S.label(quest_check_badge, "★", Rect2(0, -2, 46, 46), 24, ink)
+	qc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	quest_meta = S.label(quest, "", Rect2(74, 4, 600, 26), 19, muted)
+	quest_text = S.label(quest, "", Rect2(74, 28, 610, 38), 25, ink)
 	quest_badge = S.label(quest, "", Rect2(710, 6, 268, 56), 24, ink)
 	quest_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	interactions.append(quest)
@@ -471,6 +538,10 @@ func _process(delta: float) -> void:
 	if is_instance_valid(event_rail_btn) and event_rail_btn.visible:
 		var base_y := 244.0 if (is_instance_valid(daily_rail_btn) and daily_rail_btn.visible) else 122.0
 		event_rail_btn.position.y = base_y + sin(bob_time * 4.8) * 5.0
+	if is_instance_valid(rush_rail_btn) and game.rush_charge >= game.RUSH_GOAL and game.fever <= 0.0:
+		rush_rail_btn.position.y = sin(bob_time * 5.2) * 5.0
+	elif is_instance_valid(rush_rail_btn):
+		rush_rail_btn.position.y = 0.0
 	if not editing_tab or not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD): return
 	var current := DisplayServer.virtual_keyboard_get_height()
 	if current != keyboard_height:
@@ -491,6 +562,8 @@ func layout() -> void:
 	top.position = Vector2(left, 20 + safe_top)
 	if is_instance_valid(rail):
 		rail.position = Vector2(left + 924, 146 + safe_top)
+	if is_instance_valid(left_rail):
+		left_rail.position = Vector2(left + 20, 146 + safe_top)
 	dock.position = Vector2(left, viewport.y - 160 - safe_bottom)
 	if is_instance_valid(pane):
 		pane.position = Vector2(left, (viewport.y - pane.size.y) * 0.5)
@@ -532,6 +605,13 @@ func update_live() -> void:
 		gacha_rail_dot_lbl.text = str(mini(99, game.data.tickets))
 	if is_instance_valid(room_pill_label) and game.current_room >= 0:
 		room_pill_label.text = game.ROOM_NAMES[game.current_room]
+	if is_instance_valid(income_rate_label):
+		income_rate_label.text = "+%d C/min" % game.idle_rate_per_min()
+	if is_instance_valid(rush_rail_ring):
+		rush_rail_ring.queue_redraw()
+		var rush_ready: bool = game.rush_charge >= game.RUSH_GOAL and game.fever <= 0.0
+		rush_rail_lbl.text = "2× GO!" if rush_ready else ("%d/%d" % [game.rush_charge, game.RUSH_GOAL])
+		rush_rail_dot.visible = rush_ready
 	update_event_pill()
 	fever.get_parent().visible = game.fever > 0
 	fever.text = "2× FEVER  ·  %ds" % ceili(game.fever)
@@ -643,7 +723,13 @@ func update_quest() -> void:
 		var fill := gold if ready else surface
 		for mode in ["normal", "hover", "pressed"]:
 			var color := fill.lightened(0.10) if mode == "hover" else (fill.darkened(0.06) if mode == "pressed" else fill)
-			quest.add_theme_stylebox_override(mode, cozy_box(color, 32, ink, 6))
+			quest.add_theme_stylebox_override(mode, cozy_box(color, 32, Color.TRANSPARENT, 6))
+		if is_instance_valid(quest_check_badge):
+			var badge_fill := Color("#00C48C") if ready else tile
+			quest_check_badge.add_theme_stylebox_override("panel", cozy_box(badge_fill, 23, Color.TRANSPARENT, 3))
+			var lbl: Label = quest_check_badge.get_child(0)
+			lbl.text = "✓" if ready else "★"
+			lbl.add_theme_color_override("font_color", Color.WHITE if ready else ink)
 
 func story_journal(focus_reset := false) -> void:
 	game.cancel_gesture()
@@ -842,18 +928,27 @@ func decor_page() -> void:
 		checks.append({"button": buy, "test": func(): return game.decor_block(i) != "" or game.data.coins < entry[1]})
 
 func staff_page() -> void:
+	var boosts := ["Auto-scan -0.9s", "Tips +12 C", "Shelf +2 cap", "Faster arrivals"]
 	for i in game.STAFF.size():
 		var entry: Array = game.STAFF[i]
-		var card := row(163)
+		var card := row(174)
 		var level: int = game.data.staff[i]
 		var cost: int = game.staff_cost(i)
-		S.label(card, entry[0], Rect2(22, 6, 668, 55), 35, ink)
-		var status := "%s  /  %s" % [game.ROOM_NAMES[entry[3]], ("Not hired" if level == 0 else "Level %d of 3" % level)]
+		S.label(card, entry[0], Rect2(22, 6, 460, 48), 33, ink)
+		# Next stat boost chip
+		var boost_chip := panel(card, Rect2(476, 12, 210, 38), mint, 16)
+		var bl := S.label(boost_chip, boosts[i], Rect2(0, 0, 210, 38), 19, ink)
+		bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var status := "%s  ·  %s" % [game.ROOM_NAMES[entry[3]], ("Not hired" if level == 0 else "Lv %d / 3" % level)]
 		if not game.room_open(entry[3]): status = "Unlock %s first" % game.ROOM_NAMES[entry[3]]
-		S.label(card, status, Rect2(24, 59, 680, 43), 24, ink)
-		description(card, entry[2], 102, 685, 54, 24)
+		S.label(card, status, Rect2(24, 54, 420, 34), 22, ink)
+		# Visual level bar
+		var bar_bg := panel(card, Rect2(24, 92, 340, 16), deep, 8)
+		if level > 0:
+			panel(bar_bg, Rect2(0, 0, roundi(340.0 * float(level) / 3.0), 16), Color("#00C48C"), 8)
+		description(card, entry[2], 116, 665, 50, 22)
 		var caption := "Max level" if level == 3 else "%s  %s C" % ["Hire" if level == 0 else "Train", digits(cost)]
-		var buy := button(card, caption, Rect2(703, 35, 225, 93), mint, game.buy_staff.bind(i), 26)
+		var buy := button(card, caption, Rect2(703, 40, 225, 93), mint, game.buy_staff.bind(i), 26)
 		checks.append({"button": buy, "test": func(): return not game.room_open(entry[3]) or level == 3 or game.data.coins < cost})
 
 func research_page() -> void:
@@ -1255,18 +1350,25 @@ func menu_tab() -> void:
 		game.menu.total_stars(), game.menu.ITEMS.size() * game.menu.MAX_STARS, game.data.recipe_scrolls
 	], Rect2(22, 16, 908, 52), 27, ink)
 	for item: Dictionary in game.menu.ITEMS:
-		var card := row(148)
+		var card := row(164)
 		var st: int = game.menu.stars(item.id)
 		var cost: int = game.menu.upgrade_cost(item.id)
 		var price: int = game.menu.sale_price(item.id)
-		var box_icon := panel(card, Rect2(18, 22, 104, 104), deep, 22)
-		S.icon(box_icon, game.theme_pack.texture("ui/" + item.icon + ".png"), Rect2(12, 12, 80, 80))
-		S.label(card, "%s  %s" % [item.name, game.menu.stars_text(st)], Rect2(142, 10, 560, 46), 29, ink)
-		S.label(card, "Sale Price: %d C per order" % price, Rect2(142, 56, 540, 38), 24, ink)
-		description(card, item.desc, 94, 540, 46, 22).position.x = 142
 		var maxed: bool = st >= game.menu.MAX_STARS
+		var next_price: int = roundi(float(item.base_price) * (1.0 + 0.28 * float(mini(game.menu.MAX_STARS, st + 1) - 1)))
+		var box_icon := panel(card, Rect2(18, 28, 104, 104), deep, 22)
+		S.icon(box_icon, game.theme_pack.texture("ui/" + item.icon + ".png"), Rect2(12, 12, 80, 80))
+		S.label(card, "%s  %s" % [item.name, game.menu.stars_text(st)], Rect2(142, 8, 548, 42), 28, ink)
+		# Visual star progress bar + Next price boost chip
+		var bar_bg := panel(card, Rect2(142, 54, 250, 16), deep, 8)
+		panel(bar_bg, Rect2(0, 0, roundi(250.0 * float(st) / float(game.menu.MAX_STARS)), 16), game.theme_pack.color("accent_gold"), 8)
+		var boost_txt := "%d C (MAX)" % price if maxed else "%d C → %d C" % [price, next_price]
+		var chip := panel(card, Rect2(406, 46, 200, 34), mint if not maxed else tile, 15)
+		var cl := S.label(chip, boost_txt, Rect2(0, 0, 200, 34), 20, ink)
+		cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		description(card, item.desc, 92, 540, 52, 22).position.x = 142
 		var caption := "MAX 5★" if maxed else ("Upgrade %s C" % digits(cost))
-		var up := button(card, caption, Rect2(702, 32, 232, 84), gold if not maxed else tile, game.menu.upgrade.bind(item.id, false), 24)
+		var up := button(card, caption, Rect2(702, 40, 232, 84), gold if not maxed else tile, game.menu.upgrade.bind(item.id, false), 24)
 		checks.append({"button": up, "test": func(): return maxed or game.data.coins < cost})
 
 func charms_tab() -> void:

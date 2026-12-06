@@ -573,7 +573,7 @@ func layout() -> void:
 	if is_instance_valid(dialogue_card):
 		dialogue_card.position = Vector2(left + 26, viewport.y - safe_bottom - dialogue_card.size.y - 34)
 	if is_instance_valid(toast_card):
-		toast_card.position.x = left + 120
+		toast_card.position.x = left + 50
 
 func pop_widget(node: Control) -> void:
 	if not is_instance_valid(node): return
@@ -1163,44 +1163,76 @@ func clear_toast() -> void:
 func toast(title: String, body: String) -> void:
 	clear_toast()
 	var upper := title.to_upper()
-	var is_gold := upper.contains("NEW REGULAR") or upper.contains("MEMENTO") or upper.contains("FEVER") or upper.contains("DAILY") or upper.contains("DELIVERY")
+	var is_gold := upper.contains("NEW REGULAR") or upper.contains("MEMENTO") or upper.contains("FEVER") or upper.contains("RUSH") or upper.contains("DAILY") or upper.contains("DELIVERY")
 	var is_mint := upper.contains("QUEST") or upper.contains("RECIPE") or upper.contains("FIXTURE") or upper.contains("CREW") or upper.contains("TRAINING")
-	var accent := gold.lerp(game.theme_pack.color("accent_gold"), 0.55) if is_gold else (mint.lerp(game.theme_pack.color("accent_mint"), 0.45) if is_mint else gold)
+	var accent := gold.lerp(game.theme_pack.color("accent_gold"), 0.62) if is_gold else (mint.lerp(game.theme_pack.color("accent_mint"), 0.55) if is_mint else gold)
+	var card_fill := surface.lerp(gold, 0.24) if is_gold else (surface.lerp(mint, 0.22) if is_mint else surface)
+
 	toast_card = Panel.new()
-	toast_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	toast_card.position = Vector2(0, -130)
-	toast_card.size = Vector2(800, 114)
-	toast_card.add_theme_stylebox_override("panel", cozy_box(surface, 57, Color.TRANSPARENT, 7))
+	toast_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	toast_card.position = Vector2(0, -190)
+	toast_card.size = Vector2(940, 146)
+	toast_card.add_theme_stylebox_override("panel", cozy_box(card_fill, 44, Color.TRANSPARENT, 9))
 	toast_card.z_index = 40
+	toast_card.gui_input.connect(func(event):
+		if event is InputEventMouseButton and event.pressed:
+			clear_toast()
+	)
 	add_child(toast_card)
-	# Overlapping left circular emblem badge
+
+	# Decorative sparkle stars around the celebration banner
+	var sparkles := Control.new()
+	sparkles.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	S.place(toast_card, sparkles, Rect2(-24, -24, 988, 194))
+	sparkles.draw.connect(func():
+		var star_col: Color = game.theme_pack.color("accent_gold") if is_gold else game.theme_pack.color("accent_mint")
+		for pt: Array in [[Vector2(936, 26), 13.0], [Vector2(954, 62), 8.0], [Vector2(920, 152), 10.0], [Vector2(18, 152), 9.0]]:
+			var p: Vector2 = pt[0]
+			var r: float = pt[1]
+			var poly := PackedVector2Array([
+				p + Vector2(0, -r), p + Vector2(r * 0.3, -r * 0.3), p + Vector2(r, 0),
+				p + Vector2(r * 0.3, r * 0.3), p + Vector2(0, r), p + Vector2(-r * 0.3, r * 0.3),
+				p + Vector2(-r, 0), p + Vector2(-r * 0.3, -r * 0.3)
+			])
+			sparkles.draw_colored_polygon(poly, star_col)
+	)
+
+	# Oversized overlapping left medallion badge with glow ring
 	var badge := Panel.new()
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.position = Vector2(14, 14)
-	badge.size = Vector2(78, 78)
-	badge.add_theme_stylebox_override("panel", cozy_box(accent, 39, Color.TRANSPARENT, 4))
+	badge.position = Vector2(-14, 18)
+	badge.size = Vector2(106, 106)
+	badge.add_theme_stylebox_override("panel", cozy_box(accent, 53, Color.TRANSPARENT, 6))
 	toast_card.add_child(badge)
 	if is_gold or is_mint:
-		var glyph := S.label(badge, "★" if is_gold else "✓", Rect2(0, -2, 78, 78), 38, ink)
+		var glyph := S.label(badge, "★" if is_gold else "✓", Rect2(0, -4, 106, 106), 52, ink)
 		glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	else:
-		S.icon(badge, game.theme_pack.texture("ui/coin_icon.png"), Rect2(12, 12, 54, 54))
-	toast_header = S.label(toast_card, title, Rect2(108, 12, 666, 44), 32, ink)
+		S.icon(badge, game.theme_pack.texture("ui/coin_icon.png"), Rect2(16, 16, 74, 74))
+
+	toast_header = S.label(toast_card, title, Rect2(114, 12, 796, 48), 37, ink)
 	toast_header.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	toast_body = S.label(toast_card, body, Rect2(108, 56, 666, 40), 25, muted)
+	toast_body = S.label(toast_card, body, Rect2(114, 60, 796, 72), 27, muted)
+	toast_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	toast_body.max_lines_visible = 2
 	toast_body.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	layout()
+
+	# Dramatic springy entrance + badge pop + comfortable 4.2s reading hold
 	toast_card.pivot_offset = toast_card.size * 0.5
-	toast_card.scale = Vector2(0.88, 0.88)
-	var target_y := top.position.y + 110.0
+	toast_card.scale = Vector2(0.72, 0.72)
+	badge.pivot_offset = badge.size * 0.5
+	badge.scale = Vector2(0.5, 0.5)
+	var target_y := top.position.y + 114.0
 	toast_anim = create_tween()
 	toast_anim.set_parallel(true)
-	toast_anim.tween_property(toast_card, "position:y", target_y, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	toast_anim.tween_property(toast_card, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	toast_anim.chain().tween_interval(2.4)
+	toast_anim.tween_property(toast_card, "position:y", target_y, 0.38).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	toast_anim.tween_property(toast_card, "scale", Vector2.ONE, 0.34).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	toast_anim.tween_property(badge, "scale", Vector2.ONE, 0.44).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	toast_anim.chain().tween_interval(4.2)
 	toast_anim.chain().set_parallel(true)
-	toast_anim.tween_property(toast_card, "position:y", target_y - 26.0, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	toast_anim.tween_property(toast_card, "modulate:a", 0.0, 0.22)
+	toast_anim.tween_property(toast_card, "position:y", target_y - 34.0, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	toast_anim.tween_property(toast_card, "modulate:a", 0.0, 0.32)
 	toast_anim.chain().tween_callback(toast_card.queue_free)
 
 func theme_page() -> void:

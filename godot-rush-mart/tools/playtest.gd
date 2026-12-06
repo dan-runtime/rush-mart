@@ -178,7 +178,7 @@ func run() -> void:
 	touch(0, Vector2(25, 400), false)
 	expect(not game.sfx.awaiting_gesture and game.hud.dialogue_index == 0, "the first touch release reaches audio even with the Prologue open")
 	if DisplayServer.get_name() != "headless":
-		expect(game.sfx.music.playing and game.sfx.playback != null, "the first release starts and primes the music stream")
+		expect(game.sfx.music.playing and game.sfx.music.stream is AudioStreamWAV, "the first release starts the pre-rendered looping music stream")
 	await capture("prologue")
 	press(game.hud.dialogue_card, "Next  ›")
 	expect(game.hud.dialogue_speaker.text == "Mochi", "Next advances to the tabby portrait")
@@ -195,9 +195,9 @@ func run() -> void:
 	expect(game.data.story_step == 0 and game.data.story_pending == -1, "replay and skip do not reset story progress")
 	expect(game.rooms[0].props.has("sleeping_tabby"), "Mochi is present without buying the bench")
 	if DisplayServer.get_name() != "headless":
-		expect(game.sfx.music.playing and game.sfx.playback != null, "procedural café loop runs on its own player")
+		expect(game.sfx.music.playing, "pre-rendered café loop runs on its own player")
 		game.toggle_sound()
-		expect(not game.sfx.music.playing and game.sfx.playback == null, "mute stops the background stream")
+		expect(not game.sfx.music.playing, "mute stops the background stream")
 		game.toggle_sound()
 		expect(game.sfx.music.playing, "unmute resumes music")
 	expect(game.current_room == 1 and game.rooms[1].props.size() == 3, "the Main Mart begins with only the snack shelf, checkout and manager")
@@ -401,7 +401,7 @@ func run() -> void:
 	coins = game.data.coins
 	game.settle(lease)
 	game.settle(lease)
-	expect(lease.settled and game.fever == 15.0 and game.data.coins == coins + 500 and game.data.crates == crates + 3, "settling once starts 15 seconds of Fever and grants all rewards")
+	expect(lease.settled and game.fever == 15.0 and game.data.coins == coins + 200 and game.data.crates == crates + 2, "settling an authored tab starts 15s Fever and grants balanced rewards")
 	expect(game.hud.dialogue_speaker.text == "Mina" and game.hud.dialogue_lines.size() == 1, "settling triggers Mina's one-bubble cheer")
 	press(game.hud.dialogue_card, "Continue")
 	var added: Dictionary = game.data.expenses.back()
@@ -540,7 +540,11 @@ func test_v9_megahook() -> void:
 	game.events.mochi_fever_ready = true
 	expect(game.events.trigger_mochi_fever() and game.fever >= 19.5 and game.data.fevers_triggered >= 1,
 		"Mochi Lucky Fever activates 20s Rush Hour")
-	# 8. Open Book & Gacha UI pages cleanly
+	# 8. Open Book & Gacha UI pages cleanly + verify v10 P0-P4 guarantees
+	for ing: String in game.INGREDIENTS:
+		expect(game.theme_pack.texture("ui/tokens/token_" + ing + ".png") != null, "R&D token %s is bundled inside shipped theme" % ing)
+	expect(not game.hud.blocks_world(root.get_canvas_transform() * Vector2(590, 1370)), "real floor tip drop zone is clear of the bottom Quest Strip")
+	expect(game.idle_rate_per_min() == maxi(1, roundi(game.base_idle_rate_per_min())), "HUD C/min ticker matches offline idle rate formula")
 	game.hud.open_page(5)
 	expect(game.hud.page == 5, "Collection Book opens cleanly")
 	game.hud.book_tab = 1

@@ -36,10 +36,28 @@ func upgrade_cost(item_id: String) -> int:
 	var current := stars(item_id)
 	return roundi(float(item.base_cost) * pow(1.75, current - 1))
 
+func recipe_bonus_multiplier(item_id: String) -> float:
+	var recipes: Array = game.data.recipes
+	if item_id in ["cup_ramen", "tonkotsu_ramen"] and "Spicy Ramen" in recipes: return 1.20
+	if item_id == "slushie" and "Berry Slurpee" in recipes: return 1.20
+	if item_id in ["hot_coffee", "matcha_latte"] and "Iced Latte" in recipes: return 1.20
+	if item_id in ["grill_hotdog", "midnight_bento"] and "Cheese Siopao" in recipes: return 1.20
+	return 1.0
+
 func sale_price(item_id: String) -> int:
 	var item := item_by_id(item_id)
 	var s := stars(item_id)
-	return roundi(float(item.base_price) * (1.0 + 0.28 * float(s - 1)))
+	return roundi(float(item.base_price) * (1.0 + 0.28 * float(s - 1)) * recipe_bonus_multiplier(item_id))
+
+func available_items() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for item: Dictionary in ITEMS:
+		var st: int = int(item.station)
+		# Station 0 (snack_aisle) and 1 (coffee) are starter staples; others unlock with their decor shelf
+		var unlocked: bool = st <= 1 or (game.rooms.size() > 1 and game.rooms[1].shelves.has(st))
+		if unlocked:
+			out.append(item)
+	return out if not out.is_empty() else [ITEMS[0], ITEMS[3]]
 
 func total_stars() -> int:
 	var total := 0
@@ -79,8 +97,8 @@ func upgrade_random_with_scroll() -> Dictionary:
 		if stars(item.id) < MAX_STARS:
 			candidates.append(item)
 	if candidates.is_empty():
-		game.data.coins += 220
-		return {"upgraded": false, "name": "All Menu Maxed!", "detail": "+220 C Mastery Bonus"}
+		game.data.coins += 95
+		return {"upgraded": false, "name": "All Menu Maxed!", "detail": "+95 C Mastery Bonus"}
 	var chosen: Dictionary = candidates.pick_random()
 	var next_star := stars(chosen.id) + 1
 	game.data.menu_stars[chosen.id] = next_star

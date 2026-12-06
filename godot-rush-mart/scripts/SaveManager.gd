@@ -50,17 +50,18 @@ var codex_mementos: Array = []
 var store_stars := 1.0
 var deliveries_done := 0
 var fevers_triggered := 0
+var monthly_tab_rewards := {}
 var persist := true
 var path := PATH
 
-func make_tab(title: String, amount: int, day: int, note: String) -> Dictionary:
-	return {"title": title, "amount": amount, "day": day, "note": note, "settled": false, "settled_month": "", "notice": day}
+func make_tab(title: String, amount: int, day: int, note: String, authored := false) -> Dictionary:
+	return {"title": title, "amount": amount, "day": day, "note": note, "settled": false, "settled_month": "", "notice": day, "authored": authored}
 
 func _init(load_disk := true, save_path := PATH) -> void:
 	persist = load_disk
 	path = save_path
 	for row in TABS:
-		expenses.append(make_tab(row[0], row[1], row[2], row[3]))
+		expenses.append(make_tab(row[0], row[1], row[2], row[3], true))
 	expenses.back()["notice"] = 26
 	if not persist:
 		return
@@ -113,14 +114,15 @@ func restore(data: Dictionary) -> void:
 	store_stars = clampf(float(data.get("store_stars", 1.0)), 1.0, 5.0)
 	deliveries_done = maxi(0, int(data.get("deliveries_done", 0)))
 	fevers_triggered = maxi(0, int(data.get("fevers_triggered", 0)))
+	if data.get("monthly_tab_rewards") is Dictionary: monthly_tab_rewards = data.monthly_tab_rewards
 	sound_enabled = bool(data.get("sound_enabled", true))
 	crates = maxi(0, int(data.get("crates", 3)))
 	cafe_rating = clampi(int(data.get("cafe_rating", 0)), 0, 15)
 	for key in ["decor", "staff", "stock", "board"]:
 		var incoming: Variant = data.get(key)
 		var current: Array = get(key)
-		if incoming is Array and incoming.size() == current.size():
-			for i in current.size():
+		if incoming is Array:
+			for i in mini(incoming.size(), current.size()):
 				match key:
 					"decor": current[i] = bool(incoming[i])
 					"staff": current[i] = clampi(int(incoming[i]), 0, 3)
@@ -136,7 +138,8 @@ func restore(data: Dictionary) -> void:
 		var loaded := []
 		for row in rows:
 			if row is Dictionary and row.has_all(["title", "amount", "day"]):
-				var tab := make_tab(str(row.title), maxi(1, int(row.amount)), clampi(int(row.day), 1, 31), str(row.get("note", "")))
+				var is_default := bool(row.get("authored", TABS.any(func(t): return t[0] == str(row.title))))
+				var tab := make_tab(str(row.title), maxi(1, int(row.amount)), clampi(int(row.day), 1, 31), str(row.get("note", "")), is_default)
 				var was_settled := bool(row.get("settled", false))
 				tabs_ever_settled += int(was_settled)
 				tab.settled_month = str(row.get("settled_month", month_key() if was_settled else ""))
@@ -164,7 +167,8 @@ func save() -> void:
 		"gacha_pity": gacha_pity, "gacha_pulls": gacha_pulls, "mochi_outfits": mochi_outfits,
 		"equipped_outfit": equipped_outfit, "charms": charms, "recipe_scrolls": recipe_scrolls,
 		"menu_stars": menu_stars, "codex_visits": codex_visits, "codex_mementos": codex_mementos,
-		"store_stars": store_stars, "deliveries_done": deliveries_done, "fevers_triggered": fevers_triggered}))
+		"store_stars": store_stars, "deliveries_done": deliveries_done, "fevers_triggered": fevers_triggered,
+		"monthly_tab_rewards": monthly_tab_rewards}))
 	file.flush()
 	var err := file.get_error()
 	file.close()

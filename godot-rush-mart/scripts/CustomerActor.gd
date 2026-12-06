@@ -20,6 +20,7 @@ var order_key: String
 var regular_id := ""
 var regular_name := ""
 var menu_item_id := ""
+var is_fav_order := false
 var accent_tint := Color.WHITE
 
 func say(stock_key: String) -> void:
@@ -95,6 +96,10 @@ func walk(points: Array, done: Callable) -> void:
 	motion = create_tween()
 	var origin := position
 	for target: Vector2 in points:
+		var dx := target.x - origin.x
+		if absf(dx) > 4.0:
+			var face_left := dx < 0.0
+			motion.tween_callback(func(): avatar.flip_h = face_left)
 		motion.tween_property(self, "position", target, maxf(0.025, origin.distance_to(target) / speed))
 		origin = target
 	motion.tween_callback(func():

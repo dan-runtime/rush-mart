@@ -42,14 +42,24 @@ func daily_ready() -> bool:
 
 func claim_daily() -> Dictionary:
 	if not daily_ready(): return {}
-	game.data.last_daily_date = today_key()
-	game.data.daily_streak = mini(7, game.data.daily_streak + 1)
+	var today := today_key()
+	var prev: String = str(game.data.last_daily_date)
+	var consecutive := false
+	if prev != "":
+		var y_dict := Time.get_date_dict_from_unix_time(int(Time.get_unix_time_from_system()) - 86400)
+		var yesterday := "%04d-%02d-%02d" % [y_dict.year, y_dict.month, y_dict.day]
+		consecutive = (prev == yesterday)
+	if consecutive and int(game.data.daily_streak) < 7:
+		game.data.daily_streak = int(game.data.daily_streak) + 1
+	else:
+		game.data.daily_streak = 1
+	game.data.last_daily_date = today
 	var bonus_coins: int = 80 + int(game.data.daily_streak) * 35
 	var bonus_tickets: int = 2 if int(game.data.daily_streak) >= 7 else 1
 	game.data.coins += bonus_coins
 	game.data.tickets += bonus_tickets
 	game.commit("fever", true)
-	game.hud.toast("Daily Check-In  Day %d!" % game.data.daily_streak, "+%d C  ·  +%d Golden Ticket%s" % [bonus_coins, bonus_tickets, "s" if bonus_tickets > 1 else ""])
+	game.hud.toast("Daily Check-In  Day %d!" % game.data.daily_streak, "+%d C  ·  +%d Golden Ticket%s" % [bonus_coins, bonus_tickets, "s" if bonus_tickets > 1 else ""], true)
 	return {"day": game.data.daily_streak, "coins": bonus_coins, "tickets": bonus_tickets}
 
 func tick(delta: float) -> void:
@@ -83,7 +93,7 @@ func spawn_delivery() -> void:
 	delivery_timer = DELIVERY_DURATION
 	delivery_items.clear()
 	delivery_packed.clear()
-	var pool: Array = game.menu.ITEMS.duplicate()
+	var pool: Array = game.menu.available_items().duplicate()
 	pool.shuffle()
 	var total := 0
 	for i in 3:
@@ -113,7 +123,7 @@ func complete_delivery() -> void:
 	game.data.tickets += 1
 	game.commit("fever", true)
 	game.hud.close_sub()
-	game.hud.toast("Scooter Delivery Complete!", "+%d C  ·  +1 Golden Ticket!" % delivery_reward_coins)
+	game.hud.toast("Scooter Delivery Complete!", "+%d C  ·  +1 Golden Ticket!" % delivery_reward_coins, true)
 
 func trigger_mochi_fever() -> bool:
 	if not mochi_fever_ready: return false
@@ -125,7 +135,7 @@ func trigger_mochi_fever() -> bool:
 	if game.rooms.size() > 0:
 		game.rooms[0].refresh_mochi_visuals()
 	game.commit("fever")
-	game.hud.toast("MOCHI'S LUCKY FEVER!", "20s Rush Hour  ·  2× Checkout Coins & Fast Shoppers!")
+	game.hud.toast("MOCHI'S LUCKY FEVER!", "20s Rush Hour  ·  2× Checkout Coins & Fast Shoppers!", true)
 	return true
 
 func evaluate_critic_review() -> Dictionary:
@@ -141,7 +151,9 @@ func evaluate_critic_review() -> Dictionary:
 	game.data.coins += reward
 	if improved:
 		game.data.tickets += 1
-	game.codex.record_visit("food_critic")
+	# Only count Critic as a discovered regular once the 3.0★ unlock requirement is met!
+	if game.data.store_stars >= 3.0:
+		game.codex.record_visit("food_critic")
 	game.commit("fever" if improved else "upgrade", true)
 	var quote := "Cozy lighting and unforgettable midnight broth. A true neighborhood gem!" if game.data.store_stars >= 3.5 else (
 		"Charming progress! Upgrade more Menu stars and decor to earn my 4-star seal." if game.data.store_stars >= 2.0 else

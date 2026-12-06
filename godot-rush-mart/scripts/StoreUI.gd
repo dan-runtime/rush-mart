@@ -71,6 +71,8 @@ var mute: Button
 var fever: Label
 var book_tab := 0
 var delivery_modal_open := false
+var delivery_timer_label: Label
+var toast_priority_active := false
 var last_gacha_results: Array[Dictionary] = []
 var tip: Label
 var tip_tween: Tween
@@ -310,8 +312,8 @@ func apply_theme() -> void:
 	var r_style := cozy_box(Color(surface, 0.92), 31, Color.TRANSPARENT, 5)
 	room_bar.add_theme_stylebox_override("panel", r_style)
 	top.add_child(room_bar)
-	var prev_btn := button(room_bar, "‹", Rect2(4, 2, 66, 54), Color.TRANSPARENT, func(): cycle_room(-1), 36)
-	var next_btn := button(room_bar, "›", Rect2(246, 2, 66, 54), Color.TRANSPARENT, func(): cycle_room(1), 36)
+	var prev_btn := button(room_bar, "‹", Rect2(0, 0, 86, 60), Color.TRANSPARENT, func(): cycle_room(-1), 38)
+	var next_btn := button(room_bar, "›", Rect2(230, 0, 86, 60), Color.TRANSPARENT, func(): cycle_room(1), 38)
 	for rb in [prev_btn, next_btn]:
 		for st_name in ["normal", "hover", "pressed"]:
 			rb.add_theme_stylebox_override(st_name, StyleBoxEmpty.new())
@@ -540,6 +542,8 @@ func _process(delta: float) -> void:
 		rush_rail_btn.position.y = sin(bob_time * 5.2) * 5.0
 	elif is_instance_valid(rush_rail_btn):
 		rush_rail_btn.position.y = 0.0
+	if delivery_modal_open and is_instance_valid(delivery_timer_label) and game.events.delivery_active:
+		delivery_timer_label.text = "Tap the 3 requested items before the rider leaves! (%ds)" % ceili(game.events.delivery_timer)
 	if not editing_tab or not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD): return
 	var current := DisplayServer.virtual_keyboard_get_height()
 	if current != keyboard_height:
@@ -599,7 +603,7 @@ func update_live() -> void:
 	if is_instance_valid(ticket_label):
 		ticket_label.text = "%d" % game.data.tickets
 	if is_instance_valid(gacha_rail_dot):
-		gacha_rail_dot.visible = game.data.tickets > 0
+		gacha_rail_dot.visible = game.data.tickets > 0 and game.data.story_step >= 1
 		gacha_rail_dot_lbl.text = str(mini(99, game.data.tickets))
 	if is_instance_valid(room_pill_label) and game.current_room >= 0:
 		room_pill_label.text = game.ROOM_NAMES[game.current_room]
@@ -619,29 +623,31 @@ func update_live() -> void:
 
 func update_dock_dots() -> void:
 	if dock_dots.size() < 5: return
+	# Progressive disclosure: keep Day-1 shift focused on serving first 3 shoppers before lighting up secondary dots
+	var past_onboarding: bool = game.data.story_step >= 1
 	# 0: Decor affordable
 	var can_decor := false
 	for i in game.DECOR.size():
 		if game.decor_block(i) == "" and game.data.coins >= game.DECOR[i][1]:
 			can_decor = true
 			break
-	dock_dots[0].visible = can_decor
+	dock_dots[0].visible = can_decor and past_onboarding
 	# 1: Staff hire/train affordable
 	var can_staff := false
 	for i in game.STAFF.size():
 		if game.room_open(game.STAFF[i][3]) and game.data.staff[i] < 3 and game.data.coins >= game.staff_cost(i):
 			can_staff = true
 			break
-	dock_dots[1].visible = can_staff
+	dock_dots[1].visible = can_staff and past_onboarding
 	# 2: Book (Menu upgrade affordable)
 	var can_menu := false
 	for item: Dictionary in game.menu.ITEMS:
 		if game.menu.can_upgrade(item.id):
 			can_menu = true
 			break
-	dock_dots[2].visible = can_menu
+	dock_dots[2].visible = can_menu and past_onboarding
 	# 3: R&D free crate available + board space
-	dock_dots[3].visible = game.data.crates > 0 and game.data.board.has("")
+	dock_dots[3].visible = game.data.crates > 0 and game.data.board.has("") and past_onboarding
 	# 4: Clipboard unsettled tab due/notice today
 	var today: int = int(Time.get_date_dict_from_system().day)
 	var due_today := false
@@ -649,7 +655,7 @@ func update_dock_dots() -> void:
 		if not tab.settled and (tab.day == today or tab.notice == today):
 			due_today = true
 			break
-	dock_dots[4].visible = due_today
+	dock_dots[4].visible = due_today and past_onboarding
 
 func show_room_tip(index: int) -> void:
 	if tip_tween: tip_tween.kill()
@@ -661,6 +667,9 @@ func show_room_tip(index: int) -> void:
 		"Seated guests leave tips as they eat",
 		"Tap a golden crate to collect a free R&D token"
 	][index]
+	# Keep the first-shift scan cue visible until the first shopper is actually served
+	if index == 1 and game.data.customers_served == 0:
+		return
 	tip_tween = create_tween()
 	tip_tween.tween_interval(5.0)
 	tip_tween.tween_property(back, "modulate:a", 0.0, 0.5)
@@ -971,7 +980,7 @@ func research_page() -> void:
 			var empty := S.label(b, "·", Rect2(0, 0, 220, 164), 54, muted)
 			empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		else:
-			S.icon(b, Art.texture(V2 + "merge_tokens/token_" + key + ".png"), Rect2(53, 3, 114, 114))
+			S.icon(b, game.theme_pack.texture("ui/tokens/token_" + key + ".png"), Rect2(53, 3, 114, 114))
 			var title := S.label(b, key.capitalize(), Rect2(0, 115, 220, 43), 24, ink)
 			title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			b.tooltip_text = "Tap a second %s to merge" % key
@@ -1030,6 +1039,7 @@ func close_sub() -> void:
 	reset_confirm_cancel = Callable()
 	editing_tab = false
 	delivery_modal_open = false
+	delivery_timer_label = null
 	keyboard_height = 0
 	if is_instance_valid(sub):
 		remove_child(sub)
@@ -1154,14 +1164,18 @@ func preview(tab: Dictionary) -> void:
 	S.label(card, "Preview only  ·  Private notes never appear here", Rect2(76, 615, 798, 48), 23, ink)
 
 func clear_toast() -> void:
+	toast_priority_active = false
 	if toast_anim: toast_anim.kill()
 	if is_instance_valid(toast_card):
 		remove_child(toast_card)
 		toast_card.queue_free()
 	toast_card = null
 
-func toast(title: String, body: String) -> void:
+func toast(title: String, body: String, priority := false) -> void:
+	if toast_priority_active and not priority and is_instance_valid(toast_card):
+		return
 	clear_toast()
+	toast_priority_active = priority
 	var upper := title.to_upper()
 	var is_gold := upper.contains("NEW REGULAR") or upper.contains("MEMENTO") or upper.contains("FEVER") or upper.contains("RUSH") or upper.contains("DAILY") or upper.contains("DELIVERY")
 	var is_mint := upper.contains("QUEST") or upper.contains("RECIPE") or upper.contains("FIXTURE") or upper.contains("CREW") or upper.contains("TRAINING")
@@ -1233,7 +1247,10 @@ func toast(title: String, body: String) -> void:
 	toast_anim.chain().set_parallel(true)
 	toast_anim.tween_property(toast_card, "position:y", target_y - 34.0, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	toast_anim.tween_property(toast_card, "modulate:a", 0.0, 0.32)
-	toast_anim.chain().tween_callback(toast_card.queue_free)
+	toast_anim.chain().tween_callback(func():
+		toast_priority_active = false
+		if is_instance_valid(toast_card): toast_card.queue_free()
+	)
 
 func theme_page() -> void:
 	var sound_row := row(104)
@@ -1289,9 +1306,9 @@ func tap_event_pill() -> void:
 
 func open_delivery_modal() -> void:
 	if not game.events.delivery_active: return
-	var card := dialog("Scooter Delivery Order", 760)
+	var card := dialog("Scooter Delivery Order", 780)
 	delivery_modal_open = true
-	S.label(card, "Tap the 3 requested items before the rider leaves! (%ds)" % ceili(game.events.delivery_timer),
+	delivery_timer_label = S.label(card, "Tap the 3 requested items before the rider leaves! (%ds)" % ceili(game.events.delivery_timer),
 		Rect2(34, 98, 884, 52), 27, muted)
 	S.label(card, "Reward: +%s C  ·  +1 Golden Ticket" % digits(game.events.delivery_reward_coins),
 		Rect2(34, 146, 884, 46), 28, ink)
@@ -1300,21 +1317,23 @@ func open_delivery_modal() -> void:
 		var item_id: String = game.events.delivery_items[i]
 		var item: Dictionary = game.menu.item_by_id(item_id)
 		var done: bool = game.events.delivery_packed[i]
-		var slot := panel(card, Rect2(34 + i * 302, 206, 280, 146), mint if done else tile, 24)
-		S.icon(slot, game.theme_pack.texture("ui/" + item.icon + ".png"), Rect2(102, 12, 76, 76))
-		var lbl := S.label(slot, ("✓ " if done else "") + item.name, Rect2(10, 92, 260, 44), 22, ink)
+		var slot := panel(card, Rect2(34 + i * 302, 206, 280, 148), mint if done else tile, 24)
+		S.icon(slot, game.theme_pack.texture("ui/" + item.icon + ".png"), Rect2(102, 10, 76, 76))
+		var lbl := S.label(slot, ("✓ " if done else "") + item.name, Rect2(8, 90, 264, 50), 23, ink)
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	# Menu picker buttons (8 items in 4x2 grid)
-	for i in game.menu.ITEMS.size():
-		var item: Dictionary = game.menu.ITEMS[i]
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Menu picker buttons (available items, larger legible 24px labels)
+	var choices: Array = game.menu.available_items()
+	for i in choices.size():
+		var item: Dictionary = choices[i]
 		var col: int = i % 4
 		var r: int = floori(float(i) / 4.0)
-		var b := button(card, "", Rect2(34 + col * 224, 382 + r * 170, 210, 154), deep, func():
+		var b := button(card, "", Rect2(34 + col * 224, 382 + r * 182, 210, 166), deep, func():
 			if game.events.pack_delivery_item(item.id) and game.events.delivery_active:
 				open_delivery_modal()
-		, 22)
-		S.icon(b, game.theme_pack.texture("ui/" + item.icon + ".png"), Rect2(68, 12, 74, 74))
-		var t := S.label(b, item.name, Rect2(8, 92, 194, 52), 20, ink)
+		, 24)
+		S.icon(b, game.theme_pack.texture("ui/" + item.icon + ".png"), Rect2(68, 10, 74, 74))
+		var t := S.label(b, item.name, Rect2(8, 88, 194, 68), 24, ink)
 		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
@@ -1367,7 +1386,7 @@ func codex_tab() -> void:
 		if discovered:
 			S.label(card, reg.name, Rect2(154, 10, 560, 48), 32, ink)
 			description(card, reg.bio, 54, 580, 52, 23).position.x = 154
-			var mem_text := "Memento: %s (%s)" % [reg.memento, reg.bonus] if has_mem else "Visits: %d/%d for %s" % [visits, game.codex.MEMENTO_VISITS, reg.memento]
+			var mem_text := "Memento: %s (%s)" % [reg.memento, game.codex.bonus_text(reg)] if has_mem else "Visits: %d/%d for %s" % [visits, game.codex.MEMENTO_VISITS, reg.memento]
 			S.label(card, mem_text, Rect2(154, 106, 760, 40), 23, ink if has_mem else muted)
 		else:
 			S.label(card, "???  (Undiscovered)", Rect2(154, 14, 620, 48), 32, muted)

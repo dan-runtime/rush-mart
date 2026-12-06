@@ -77,7 +77,9 @@ var zoom_target := 1.0
 var zoom_now := 1.0
 var saved_views := {}
 var line: Array[Customer] = []
+var browsing: Array[Customer] = []
 var shopper: Customer
+var reserved_stock := [0, 0, 0, 0, 0, 0, 0, 0]
 var fever := 0.0
 var rush_charge := 0
 const RUSH_GOAL := 8
@@ -155,12 +157,15 @@ func resume_session() -> void:
 	sfx.stream_suspended(false)
 	offer_offline()
 
+func base_idle_rate_per_min() -> float:
+	var ratings := pillars()
+	return float(ratings.x + ratings.y) / 5.0
+
 func accrue_offline(since: int, now := int(Time.get_unix_time_from_system())) -> void:
 	last_active_unix = now
 	var seconds := clampi(now - since, 0, 28800)
 	if since > 0 and seconds >= 60:
-		var ratings := pillars()
-		var earnings := floori(float(seconds) / 60.0 * (ratings.x + ratings.y) / 5.0)
+		var earnings := floori(float(seconds) / 60.0 * base_idle_rate_per_min())
 		data.coins += earnings
 		data.offline_coins += earnings
 		data.offline_seconds = mini(28800, data.offline_seconds + seconds)
@@ -188,7 +193,9 @@ func reset_save() -> bool:
 		coin.queue_free()
 	tip_coins.clear()
 	line.clear()
+	browsing.clear()
 	shopper = null
+	reserved_stock = [0, 0, 0, 0, 0, 0, 0, 0]
 	for stage in rooms:
 		stage.clear(stage.actors)
 		stage.apply_theme()
@@ -453,8 +460,10 @@ func _process(delta: float) -> void:
 	cat_wait = maxf(0, cat_wait - delta)
 	vending_wait = maxf(0, vending_wait - delta)
 	spawn_wait -= delta
-	if shopper == null and line.size() < 3 and spawn_wait <= 0: spawn_shopper()
-	if data.staff[0] > 0 and not line.is_empty() and line[0].at_register:
+	var max_browsers := 2 if data.decor.count(true) >= 3 else 1
+	if browsing.size() < max_browsers and (line.size() + browsing.size()) < 4 and spawn_wait <= 0:
+		spawn_shopper()
+	if data.staff[0] > 0 and not hud.resume_modal and not line.is_empty() and line[0].at_register:
 		scan_wait += delta
 		if scan_wait > 4.8 - data.staff[0] * 0.9: scan()
 	if data.staff[2] > 0:
@@ -465,9 +474,10 @@ func _process(delta: float) -> void:
 			for index: int in rooms[1].shelves:
 				if lowest < 0 or data.stock[index] < data.stock[lowest]: lowest = index
 			if lowest >= 0 and data.stock[lowest] <= 2: restock(lowest, true)
-	if room_open(2):
+	if room_open(2) and not hud.is_overlay_open():
 		tips_wait += delta
-		if tips_wait >= 22.0 - 3.0 * data.staff[1]: cafe_tips()
+		var cafe_interval := maxf(6.5, (22.0 - 3.0 * float(data.staff[1])) / (1.55 if data.decor[11] else 1.0))
+		if tips_wait >= cafe_interval: cafe_tips()
 	hud_wait += delta
 	if hud_wait >= 0.22:
 		hud_wait = 0
@@ -481,23 +491,29 @@ func entrance() -> Vector2:
 
 func spawn_shopper() -> void:
 	var stage := rooms[1]
-	var in_stock := stage.shelves.keys().filter(func(i): return data.stock[i] > 0)
+	var in_stock := stage.shelves.keys().filter(func(i): return (data.stock[i] - reserved_stock[i]) > 0)
 	if in_stock.is_empty():
 		spawn_wait = 1.0
 		return
-	var index: int = in_stock.pick_random()
 	var reg: Dictionary = codex.pick_visitor()
+	var fav_item: Dictionary = menu.item_by_id(str(reg.fav))
+	var fav_station: int = int(fav_item.station)
+	var index: int = fav_station if fav_station in in_stock else int(in_stock.pick_random())
 	var menu_item: Dictionary = menu.item_for_station(index)
 	var c := Customer.new()
 	stage.actors.add_child(c)
 	c.station = index
 	c.menu_item_id = menu_item.id
+	c.is_fav_order = (menu_item.id == str(reg.fav))
 	var premium: bool = randf() < (0.62 if fever > 0 else 0.12) or str(reg.sprite) == "customer_vip"
 	var key := "customer_vip" if premium and str(reg.sprite) == "customer_vip" else str(reg.sprite)
 	c.setup(theme_pack, key, menu_item.icon, premium, randf() < 0.4, reg)
 	c.speed = (405.0 if fever > 0 else 335.0) * gacha.speed_multiplier()
 	c.position = entrance()
+	browsing.append(c)
 	shopper = c
+	reserved_stock[index] += 1
+	spawn_wait = (0.35 if fever > 0 else maxf(0.45, 1.8 - 0.50 * data.staff[3])) * gacha.spawn_multiplier()
 	var shelf := stage.anchor(STOCK_KEYS[index])
 	var browse := shelf + Vector2(0, 48)
 	match index:
@@ -511,14 +527,17 @@ func spawn_shopper() -> void:
 		if randf() < 0.38: c.say(STOCK_KEYS[index])
 		await get_tree().create_timer(0.8).timeout
 		while suspended and is_instance_valid(c) and c.is_inside_tree(): await get_tree().process_frame
-		if not is_instance_valid(c) or not c.is_inside_tree(): return
-		if data.stock[index] > 0: data.stock[index] -= 1
-		data.save()
+		if not is_instance_valid(c) or not c.is_inside_tree():
+			reserved_stock[index] = maxi(0, reserved_stock[index] - 1)
+			browsing.erase(c)
+			if shopper == c: shopper = browsing.back() if not browsing.is_empty() else null
+			return
 		update_stock()
 		c.bubble.hide()
 		c.walk([turn, lane], func():
+			browsing.erase(c)
+			if shopper == c: shopper = browsing.back() if not browsing.is_empty() else null
 			line.append(c)
-			shopper = null
 			align_line()
 			spawn_wait = (0.15 if fever > 0 else maxf(0.25, 1.8 - 0.50 * data.staff[3])) * gacha.spawn_multiplier()
 		)
@@ -542,23 +561,31 @@ func align_line() -> void:
 func scan() -> void:
 	if line.is_empty() or not line[0].at_register: return
 	var c: Customer = line.pop_front()
+	# Atomically deduct shelf stock at checkout so reloading mid-queue never loses inventory
+	reserved_stock[c.station] = maxi(0, reserved_stock[c.station] - 1)
+	if data.stock[c.station] > 0:
+		data.stock[c.station] -= 1
+	update_stock()
 	combo = mini(9, combo + 1)
 	combo_wait = 28.0
 	var base_price: int = menu.sale_price(c.menu_item_id) if c.menu_item_id != "" else (50 + c.station * 6)
 	var raw_pay: float = float((base_price + data.staff[0] * 4) * (2 if c.vip else 1) * (2 if fever > 0 else 1) + (combo - 1) * 5)
+	if c.is_fav_order:
+		raw_pay *= 1.20
 	var pay: int = roundi(raw_pay * codex.coin_multiplier() * gacha.coin_bonus_multiplier())
 	data.customers_served += 1
 	if fever <= 0.0:
 		rush_charge = mini(RUSH_GOAL, rush_charge + 1)
 	if c.regular_id != "":
-		codex.record_visit(c.regular_id)
+		codex.record_visit(c.regular_id, c.is_fav_order)
 	if randf() < (0.25 + codex.tip_bonus_chance()):
-		var landing := c.position + Vector2(-105, 95) + Vector2(randf_range(-24, 24), 0)
+		# Drop tips in open floor area beside/above the register, well clear of bottom Quest Strip!
+		var landing := Vector2(randf_range(530.0, 650.0), randf_range(1335.0, 1410.0))
 		drop_tip(landing)
 	scan_wait = 0
 	c.bubble.hide()
 	c.at_register = false
-	rooms[1].popup(c.position - Vector2(0, 230), "*BEEP!*   +%d C" % pay)
+	rooms[1].popup(c.position - Vector2(0, 230), "*BEEP!*   +%d C%s" % [pay, "  ♥" if c.is_fav_order else ""])
 	if combo > 1: rooms[1].popup(c.position - Vector2(0, 299), "Rush Combo  ×%d" % combo)
 	var exit := entrance()
 	c.walk([Vector2(c.position.x, exit.y + 105.0), Vector2(exit.x, exit.y + 105.0), exit], c.queue_free)
@@ -583,7 +610,8 @@ func restock(index: int, automatic := false) -> void:
 
 func cafe_tips() -> void:
 	tips_wait = 0
-	var pay := roundi(float(23 + 12 * int(data.staff[1]) + 6 * data.recipes.size()) * gacha.tip_multiplier())
+	var table_mult := 1.65 if data.decor[11] else 1.0
+	var pay := roundi(float(23 + 12 * int(data.staff[1]) + 6 * data.recipes.size()) * table_mult * gacha.tip_multiplier())
 	data.coins += pay
 	data.cafe_rating = mini(15, data.cafe_rating + (2 if data.staff[1] > 0 else 1))
 	if current_room == 2 and not rooms[2].cafe_seats.is_empty():
@@ -635,10 +663,7 @@ func claim_delivery(key: String) -> void:
 	commit("upgrade")
 
 func idle_rate_per_min() -> int:
-	var ratings := pillars()
-	var base := float(ratings.x + ratings.y) / 5.0
-	var mult := codex.coin_multiplier() * gacha.coin_bonus_multiplier() * (2.0 if fever > 0.0 else 1.0)
-	return maxi(1, roundi(base * mult))
+	return maxi(1, roundi(base_idle_rate_per_min()))
 
 func trigger_rush_boost() -> bool:
 	if rush_charge < RUSH_GOAL or fever > 0.0: return false
@@ -647,7 +672,7 @@ func trigger_rush_boost() -> bool:
 	data.fevers_triggered += 1
 	spawn_wait = 0.0
 	commit("fever")
-	hud.toast("COZY RUSH 2×!", "20s of double checkout coins & super-fast shoppers!")
+	hud.toast("COZY RUSH 2×!", "20s of double checkout coins & super-fast shoppers!", true)
 	return true
 
 func pillars() -> Vector3i:
@@ -741,16 +766,25 @@ func pick_ingredient(index: int) -> void:
 	hud.refresh_page()
 
 func settle(tab: Dictionary) -> void:
-	if not data.expenses.any(func(entry): return is_same(entry, tab)) or tab.settled_month == Save.month_key(): return
+	var month := Save.month_key()
+	if not data.expenses.any(func(entry): return is_same(entry, tab)) or tab.settled_month == month: return
 	tab.settled = true
-	tab.settled_month = Save.month_key()
+	tab.settled_month = month
 	data.tabs_ever_settled += 1
-	data.coins += 500
-	data.crates += 3
-	data.tickets += 1
-	fever = 15.0
-	spawn_wait = 0
-	commit("fever", true)
+	var is_authored: bool = bool(tab.get("authored", false))
+	var claimed_this_month: int = int(data.monthly_tab_rewards.get(month, 0))
+	if is_authored and claimed_this_month < 4:
+		data.monthly_tab_rewards[month] = claimed_this_month + 1
+		data.coins += 200
+		data.crates += 2
+		data.tickets += 1
+		fever = 15.0
+		spawn_wait = 0
+		commit("fever", true)
+	else:
+		# Custom or extra tabs still settle cleanly with a modest tidy-up bonus
+		data.coins += 25
+		commit("upgrade", true)
 	story.cheer()
 
 func days_in_month(year: int, month: int) -> int:

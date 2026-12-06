@@ -95,11 +95,11 @@ func roll_one() -> Dictionary:
 			return {"kind": "charm", "id": prize.id, "rarity": prize.rarity, "name": prize.name,
 				"detail": "Lucky Charm unlocked! " + prize.desc, "color": Color("#FFD54F")}
 		else:
-			# Generous duplicate protection: refund 1 Ticket + 220 Coins!
-			game.data.coins += 220
-			game.data.tickets += 1
-			return {"kind": "dupe", "rarity": "EPIC", "name": "Golden Capsule Bonus!",
-				"detail": "All outfits & charms owned! +220 C & +1 Ticket refunded.", "color": Color("#FFD54F")}
+			# Bounded duplicate reward (below 120 C pull cost so maxed gacha never prints infinite coins)
+			game.data.coins += 90
+			game.data.crates += 2
+			return {"kind": "dupe", "rarity": "EPIC", "name": "Master Collector Bonus!",
+				"detail": "All outfits & charms owned! +90 C & +2 R&D Crates.", "color": Color("#FFD54F")}
 
 	# Recipe Scroll (30%)
 	if roll < 0.65:

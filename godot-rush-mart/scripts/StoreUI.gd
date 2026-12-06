@@ -436,9 +436,17 @@ func apply_theme() -> void:
 		dot.visible = false
 		dock_dots.append(dot)
 
-	# Room cue toast above Quest strip
-	var hint_back := panel(dock, Rect2(140, -148, 760, 48), surface, 22)
-	tip = S.label(hint_back, "", Rect2(8, 0, 744, 48), 23, ink)
+	# Sleek translucent room cue pill above Quest strip
+	var hint_back := Panel.new()
+	hint_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint_back.position = Vector2(210, -138)
+	hint_back.size = Vector2(620, 40)
+	var h_style := StyleBoxFlat.new()
+	h_style.bg_color = Color(ink, 0.76)
+	h_style.set_corner_radius_all(20)
+	hint_back.add_theme_stylebox_override("panel", h_style)
+	dock.add_child(hint_back)
+	tip = S.label(hint_back, "", Rect2(14, 0, 592, 40), 20, surface)
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_back.modulate.a = 0
 	layout()
@@ -494,7 +502,7 @@ func layout() -> void:
 	if is_instance_valid(dialogue_card):
 		dialogue_card.position = Vector2(left + 26, viewport.y - safe_bottom - dialogue_card.size.y - 34)
 	if is_instance_valid(toast_card):
-		toast_card.position.x = left + 20
+		toast_card.position.x = left + 150
 
 func pop_widget(node: Control) -> void:
 	if not is_instance_valid(node): return
@@ -1061,17 +1069,46 @@ func clear_toast() -> void:
 
 func toast(title: String, body: String) -> void:
 	clear_toast()
-	toast_card = panel(self, Rect2(0, -144, 1000, 125), surface, 31)
+	var upper := title.to_upper()
+	var is_gold := upper.contains("NEW REGULAR") or upper.contains("MEMENTO") or upper.contains("FEVER") or upper.contains("DAILY") or upper.contains("DELIVERY")
+	var is_mint := upper.contains("QUEST") or upper.contains("RECIPE") or upper.contains("FIXTURE") or upper.contains("CREW") or upper.contains("TRAINING")
+	var accent := gold.lerp(game.theme_pack.color("accent_gold"), 0.55) if is_gold else (mint.lerp(game.theme_pack.color("accent_mint"), 0.45) if is_mint else gold)
+	toast_card = Panel.new()
+	toast_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast_card.position = Vector2(0, -110)
+	toast_card.size = Vector2(740, 88)
+	toast_card.add_theme_stylebox_override("panel", cozy_box(surface, 44, ink, 6))
 	toast_card.z_index = 40
-	S.icon(toast_card, game.theme_pack.texture("ui/coin_icon.png"), Rect2(24, 28, 66, 66))
-	toast_header = S.label(toast_card, title, Rect2(109, 9, 860, 51), 30, ink)
-	toast_body = S.label(toast_card, body, Rect2(110, 63, 858, 50), 28, ink)
+	add_child(toast_card)
+	# Overlapping left circular emblem badge
+	var badge := Panel.new()
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.position = Vector2(10, 10)
+	badge.size = Vector2(64, 64)
+	badge.add_theme_stylebox_override("panel", cozy_box(accent, 32, ink, 4))
+	toast_card.add_child(badge)
+	if is_gold or is_mint:
+		var glyph := S.label(badge, "★" if is_gold else "✓", Rect2(0, -2, 64, 64), 32, ink)
+		glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	else:
+		S.icon(badge, game.theme_pack.texture("ui/coin_icon.png"), Rect2(10, 10, 44, 44))
+	toast_header = S.label(toast_card, title, Rect2(88, 10, 628, 36), 25, ink)
+	toast_header.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	toast_body = S.label(toast_card, body, Rect2(88, 44, 628, 32), 20, muted)
+	toast_body.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	layout()
+	toast_card.pivot_offset = toast_card.size * 0.5
+	toast_card.scale = Vector2(0.88, 0.88)
+	var target_y := top.position.y + 92.0
 	toast_anim = create_tween()
-	toast_anim.tween_property(toast_card, "position:y", top.position.y, 0.26).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	toast_anim.tween_interval(2.7)
-	toast_anim.tween_property(toast_card, "position:y", -144.0, 0.22)
-	toast_anim.tween_callback(toast_card.queue_free)
+	toast_anim.set_parallel(true)
+	toast_anim.tween_property(toast_card, "position:y", target_y, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	toast_anim.tween_property(toast_card, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	toast_anim.chain().tween_interval(2.4)
+	toast_anim.chain().set_parallel(true)
+	toast_anim.tween_property(toast_card, "position:y", target_y - 26.0, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	toast_anim.tween_property(toast_card, "modulate:a", 0.0, 0.22)
+	toast_anim.chain().tween_callback(toast_card.queue_free)
 
 func theme_page() -> void:
 	var sound_row := row(104)

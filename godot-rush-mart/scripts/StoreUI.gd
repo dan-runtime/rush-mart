@@ -153,7 +153,7 @@ func make_dot(parent: Node, pos: Vector2, text := "", fill := Color("#FF5A73")) 
 	var dot := Panel.new()
 	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dot.position = pos
-	var w := 34 if text != "" else 24
+	var w := 42 if text != "" else 30
 	dot.size = Vector2(w, w)
 	var st := StyleBoxFlat.new()
 	st.bg_color = fill
@@ -163,7 +163,7 @@ func make_dot(parent: Node, pos: Vector2, text := "", fill := Color("#FF5A73")) 
 	dot.add_theme_stylebox_override("panel", st)
 	parent.add_child(dot)
 	if text != "":
-		var l := S.label(dot, text, Rect2(0, -1, w, w), 19, Color.WHITE)
+		var l := S.label(dot, text, Rect2(0, -2, w, w), 24, Color.WHITE)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return dot
 
@@ -201,281 +201,279 @@ func apply_theme() -> void:
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(top)
 
-	# 1. Mina Circular Portrait Medallion (Top-Left) -> Story Journal & Rank
-	story_button = button(top, "", Rect2(18, 4, 118, 118), surface, story_journal)
+	# 1. Mina Circular Portrait Medallion (Top-Left, 58pt) -> Story Journal & Rank
+	story_button = button(top, "", Rect2(12, 4, 144, 144), surface, story_journal)
 	for st_name in ["normal", "hover", "pressed"]:
 		var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
-		story_button.add_theme_stylebox_override(st_name, cozy_box(col, 59, ink, 7))
+		story_button.add_theme_stylebox_override(st_name, cozy_box(col, 72, Color.TRANSPARENT, 8))
 	attach_squash(story_button)
 	story_button.tooltip_text = "Story Journal & Store Rank"
-	S.icon(story_button, game.theme_pack.texture("characters/manager.png"), Rect2(14, 8, 90, 96))
+	S.icon(story_button, game.theme_pack.texture("characters/manager.png"), Rect2(18, 10, 108, 114))
 	portrait_ring = Control.new()
 	portrait_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	S.place(story_button, portrait_ring, Rect2(0, 0, 118, 118))
+	S.place(story_button, portrait_ring, Rect2(0, 0, 144, 144))
 	portrait_ring.draw.connect(func():
 		var progress := clampf(float(game.data.story_step) / 10.0, 0.08, 1.0)
-		portrait_ring.draw_arc(Vector2(59, 59), 54, -PI * 0.5, -PI * 0.5 + TAU * progress, 32, game.theme_pack.color("accent_mint"), 5.5, true)
+		portrait_ring.draw_arc(Vector2(72, 72), 66, -PI * 0.5, -PI * 0.5 + TAU * progress, 36, game.theme_pack.color("accent_mint"), 6.5, true)
 	)
 	var ribbon := Panel.new()
 	ribbon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ribbon.position = Vector2(4, 90)
-	ribbon.size = Vector2(110, 34)
-	ribbon.add_theme_stylebox_override("panel", cozy_box(gold.lerp(game.theme_pack.color("accent_gold"), 0.45), 16, ink, 4))
+	ribbon.position = Vector2(6, 108)
+	ribbon.size = Vector2(132, 42)
+	ribbon.add_theme_stylebox_override("panel", cozy_box(gold.lerp(game.theme_pack.color("accent_gold"), 0.45), 20, Color.TRANSPARENT, 4))
 	story_button.add_child(ribbon)
-	star_ribbon_label = S.label(ribbon, "★ 1.0", Rect2(0, -1, 110, 32), 20, ink)
+	star_ribbon_label = S.label(ribbon, "★ 1.0", Rect2(0, -1, 132, 40), 26, ink)
 	star_ribbon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	rank = star_ribbon_label
 
 	# 2. Floating Coins Capsule (Oversized Coin icon + Live Idle Rate Ticker beneath)
 	wallet_panel = Panel.new()
 	wallet_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	wallet_panel.position = Vector2(178, 12)
-	wallet_panel.size = Vector2(236, 60)
-	wallet_panel.add_theme_stylebox_override("panel", cozy_box(surface, 30, Color.TRANSPARENT, 6))
+	wallet_panel.position = Vector2(194, 14)
+	wallet_panel.size = Vector2(284, 80)
+	wallet_panel.add_theme_stylebox_override("panel", cozy_box(surface, 40, Color.TRANSPARENT, 7))
 	top.add_child(wallet_panel)
-	S.icon(wallet_panel, game.theme_pack.texture("ui/coin_icon.png"), Rect2(-22, -9, 76, 76))
-	money = S.label(wallet_panel, "", Rect2(56, -2, 168, 58), 31, ink)
+	S.icon(wallet_panel, game.theme_pack.texture("ui/coin_icon.png"), Rect2(-26, -10, 96, 96))
+	money = S.label(wallet_panel, "", Rect2(70, -2, 198, 76), 40, ink)
 	money.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var rate_pill := Panel.new()
 	rate_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rate_pill.position = Vector2(214, 75)
-	rate_pill.size = Vector2(170, 30)
+	rate_pill.position = Vector2(226, 100)
+	rate_pill.size = Vector2(222, 42)
 	var rate_st := StyleBoxFlat.new()
-	rate_st.bg_color = Color(surface, 0.88)
-	rate_st.set_corner_radius_all(15)
+	rate_st.bg_color = Color(surface, 0.90)
+	rate_st.set_corner_radius_all(21)
 	rate_st.set_border_width_all(2)
 	rate_st.border_color = Color("#8C6249")
 	rate_pill.add_theme_stylebox_override("panel", rate_st)
 	top.add_child(rate_pill)
-	income_rate_label = S.label(rate_pill, "+2 C/min", Rect2(0, -1, 170, 30), 18, ink)
+	income_rate_label = S.label(rate_pill, "+2 C/min", Rect2(0, -1, 222, 40), 25, ink)
 	income_rate_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	# 3. Floating Golden Tickets Capsule (Oversized Ticket icon + green '+' shortcut)
-	ticket_panel = button(top, "", Rect2(460, 18, 198, 62), surface, open_page.bind(6))
+	ticket_panel = button(top, "", Rect2(520, 14, 248, 80), surface, open_page.bind(6))
 	for st_name in ["normal", "hover", "pressed"]:
 		var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
-		ticket_panel.add_theme_stylebox_override(st_name, cozy_box(col, 31, ink, 6))
+		ticket_panel.add_theme_stylebox_override(st_name, cozy_box(col, 40, Color.TRANSPARENT, 7))
 	attach_squash(ticket_panel)
 	ticket_panel.tooltip_text = "Golden Tickets — Open Gachapon"
 	var t_icon := Control.new()
 	t_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	S.place(ticket_panel, t_icon, Rect2(-20, -2, 68, 64))
+	S.place(ticket_panel, t_icon, Rect2(-24, -2, 84, 80))
 	t_icon.draw.connect(func():
 		var ticket_fill := gold.lerp(game.theme_pack.color("accent_gold"), 0.65)
-		t_icon.draw_style_box(cozy_box(ticket_fill, 12, ink, 5), Rect2(4, 10, 60, 42))
-		t_icon.draw_circle(Vector2(5, 31), 6.5, ink)
-		t_icon.draw_circle(Vector2(63, 31), 6.5, ink)
-		t_icon.draw_circle(Vector2(34, 31), 6.0, surface)
+		t_icon.draw_style_box(cozy_box(ticket_fill, 14, Color.TRANSPARENT, 5), Rect2(4, 12, 76, 54))
+		t_icon.draw_circle(Vector2(6, 39), 8.0, Color("#8C6249"))
+		t_icon.draw_circle(Vector2(78, 39), 8.0, Color("#8C6249"))
+		t_icon.draw_circle(Vector2(42, 39), 7.5, surface)
 	)
-	ticket_label = S.label(ticket_panel, "", Rect2(52, -2, 92, 60), 30, ink)
+	ticket_label = S.label(ticket_panel, "", Rect2(64, -2, 114, 76), 38, ink)
 	ticket_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var plus_pill := Panel.new()
 	plus_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	plus_pill.position = Vector2(148, 10)
-	plus_pill.size = Vector2(38, 38)
-	plus_pill.add_theme_stylebox_override("panel", cozy_box(mint.lerp(game.theme_pack.color("accent_mint"), 0.55), 19, ink, 3))
+	plus_pill.position = Vector2(186, 13)
+	plus_pill.size = Vector2(48, 48)
+	plus_pill.add_theme_stylebox_override("panel", cozy_box(mint.lerp(game.theme_pack.color("accent_mint"), 0.55), 24, Color.TRANSPARENT, 4))
 	ticket_panel.add_child(plus_pill)
-	var plus_lbl := S.label(plus_pill, "+", Rect2(0, -3, 38, 38), 26, ink)
+	var plus_lbl := S.label(plus_pill, "+", Rect2(0, -4, 48, 48), 34, ink)
 	plus_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-	# 4. Top-Right Circular Settings Gear (Sound + Themes + Reset)
-	var gear_btn := button(top, "", Rect2(924, 10, 96, 96), surface, open_page.bind(4))
+	# 4. Top-Right Circular Settings Gear (50pt: Sound + Themes + Reset)
+	var gear_btn := button(top, "", Rect2(900, 8, 126, 126), surface, open_page.bind(4))
 	for st_name in ["normal", "hover", "pressed"]:
 		var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
-		gear_btn.add_theme_stylebox_override(st_name, cozy_box(col, 48, ink, 7))
+		gear_btn.add_theme_stylebox_override(st_name, cozy_box(col, 63, Color.TRANSPARENT, 8))
 	attach_squash(gear_btn)
 	gear_btn.tooltip_text = "Settings, Sound & Themes"
 	var gear_icon := Control.new()
 	gear_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	S.place(gear_btn, gear_icon, Rect2(0, 0, 96, 96))
+	S.place(gear_btn, gear_icon, Rect2(0, 0, 126, 126))
 	gear_icon.draw.connect(func():
-		var c := Vector2(48, 46)
+		var c := Vector2(63, 60)
 		for k in 8:
 			var ang := TAU * float(k) / 8.0
-			var tip := c + Vector2(cos(ang), sin(ang)) * 24.0
-			gear_icon.draw_line(c, tip, ink, 9.0, true)
-		gear_icon.draw_circle(c, 18.0, ink)
-		gear_icon.draw_circle(c, 12.0, gold)
-		gear_icon.draw_circle(c, 6.5, ink)
+			var tip := c + Vector2(cos(ang), sin(ang)) * 31.0
+			gear_icon.draw_line(c, tip, ink, 11.0, true)
+		gear_icon.draw_circle(c, 23.0, ink)
+		gear_icon.draw_circle(c, 15.0, gold)
+		gear_icon.draw_circle(c, 8.0, ink)
 	)
-	# Keep mute ref alive for any callers, controlled inside Settings modal too
 	mute = gear_btn
 	interactions.append(story_button)
 	interactions.append(gear_btn) # interactions[1] opens page 4 (Settings & Themes)!
 	interactions.append(ticket_panel)
 
-	# 5. Compact Translucent Room Switcher Pill (< Main Mart >) right below Tickets
+	# 5. Room Switcher Pill (< Main Mart >) right below Tickets (generous tap targets)
 	var room_bar := Panel.new()
-	room_bar.position = Vector2(442, 88)
-	room_bar.size = Vector2(252, 44)
-	var r_style := cozy_box(Color(surface, 0.90), 22, Color.TRANSPARENT, 4)
+	room_bar.position = Vector2(490, 102)
+	room_bar.size = Vector2(316, 62)
+	var r_style := cozy_box(Color(surface, 0.92), 31, Color.TRANSPARENT, 5)
 	room_bar.add_theme_stylebox_override("panel", r_style)
 	top.add_child(room_bar)
-	var prev_btn := button(room_bar, "‹", Rect2(4, 0, 48, 38), Color.TRANSPARENT, func(): cycle_room(-1), 27)
-	var next_btn := button(room_bar, "›", Rect2(200, 0, 48, 38), Color.TRANSPARENT, func(): cycle_room(1), 27)
+	var prev_btn := button(room_bar, "‹", Rect2(4, 2, 66, 54), Color.TRANSPARENT, func(): cycle_room(-1), 36)
+	var next_btn := button(room_bar, "›", Rect2(246, 2, 66, 54), Color.TRANSPARENT, func(): cycle_room(1), 36)
 	for rb in [prev_btn, next_btn]:
 		for st_name in ["normal", "hover", "pressed"]:
 			rb.add_theme_stylebox_override(st_name, StyleBoxEmpty.new())
 		interactions.append(rb)
-	room_pill_label = S.label(room_bar, "Main Mart", Rect2(48, -1, 156, 40), 22, ink)
+	room_pill_label = S.label(room_bar, "Main Mart", Rect2(68, -1, 180, 56), 28, ink)
 	room_pill_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	room_buttons = [prev_btn, next_btn]
 
 	# 6. Sleek Golden Fever Progress Bar (only visible during Fever!)
 	var fever_back := Panel.new()
-	fever_back.position = Vector2(178, 114)
-	fever_back.size = Vector2(248, 42)
-	fever_back.add_theme_stylebox_override("panel", cozy_box(coral.lerp(game.theme_pack.color("accent_gold"), 0.55), 21, Color.TRANSPARENT, 4))
+	fever_back.position = Vector2(194, 152)
+	fever_back.size = Vector2(284, 50)
+	fever_back.add_theme_stylebox_override("panel", cozy_box(coral.lerp(game.theme_pack.color("accent_gold"), 0.55), 25, Color.TRANSPARENT, 5))
 	top.add_child(fever_back)
-	fever = S.label(fever_back, "", Rect2(0, -1, 248, 40), 21, ink)
+	fever = S.label(fever_back, "", Rect2(0, -1, 284, 46), 26, ink)
 	fever.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-	# --- LEFT SIDE-RAIL (Zero-Ad Cozy 2x Rush Boost Meter!) ---
+	# --- LEFT SIDE-RAIL (Zero-Ad Cozy 2x Rush Boost Meter, 50pt!) ---
 	left_rail = Control.new()
 	left_rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(left_rail)
-	rush_rail_btn = button(left_rail, "", Rect2(0, 0, 96, 96), surface, func(): game.trigger_rush_boost())
+	rush_rail_btn = button(left_rail, "", Rect2(0, 0, 124, 124), surface, func(): game.trigger_rush_boost())
 	for st_name in ["normal", "hover", "pressed"]:
 		var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
-		rush_rail_btn.add_theme_stylebox_override(st_name, cozy_box(col, 48, Color.TRANSPARENT, 7))
+		rush_rail_btn.add_theme_stylebox_override(st_name, cozy_box(col, 62, Color.TRANSPARENT, 8))
 	attach_squash(rush_rail_btn)
 	rush_rail_btn.tooltip_text = "Serve shoppers to charge Free 2× Cozy Rush!"
 	rush_rail_ring = Control.new()
 	rush_rail_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	S.place(rush_rail_btn, rush_rail_ring, Rect2(0, 0, 96, 96))
+	S.place(rush_rail_btn, rush_rail_ring, Rect2(0, 0, 124, 124))
 	rush_rail_ring.draw.connect(func():
 		var pct := clampf(float(game.rush_charge) / float(game.RUSH_GOAL), 0.0, 1.0)
-		rush_rail_ring.draw_arc(Vector2(48, 46), 41, 0, TAU, 28, Color(edge, 0.55), 5.5, true)
+		rush_rail_ring.draw_arc(Vector2(62, 58), 53, 0, TAU, 32, Color(edge, 0.55), 7.0, true)
 		if pct > 0.0:
-			rush_rail_ring.draw_arc(Vector2(48, 46), 41, -PI * 0.5, -PI * 0.5 + TAU * pct, 28,
-				game.theme_pack.color("accent_gold"), 6.0, true)
-		# Crisp golden lightning bolt icon in center
+			rush_rail_ring.draw_arc(Vector2(62, 58), 53, -PI * 0.5, -PI * 0.5 + TAU * pct, 32,
+				game.theme_pack.color("accent_gold"), 7.5, true)
 		var bolt := PackedVector2Array([
-			Vector2(52, 20), Vector2(34, 48), Vector2(46, 48),
-			Vector2(42, 70), Vector2(62, 40), Vector2(49, 40)
+			Vector2(67, 24), Vector2(44, 62), Vector2(60, 62),
+			Vector2(54, 90), Vector2(80, 50), Vector2(63, 50)
 		])
 		rush_rail_ring.draw_colored_polygon(bolt, gold.lerp(game.theme_pack.color("accent_gold"), 0.65) if pct >= 1.0 else tile)
-		rush_rail_ring.draw_polyline(bolt + PackedVector2Array([bolt[0]]), ink, 2.5, true)
+		rush_rail_ring.draw_polyline(bolt + PackedVector2Array([bolt[0]]), ink, 3.0, true)
 	)
 	var rush_tag := Panel.new()
 	rush_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rush_tag.position = Vector2(2, 74)
-	rush_tag.size = Vector2(92, 28)
-	rush_tag.add_theme_stylebox_override("panel", cozy_box(surface, 13, Color.TRANSPARENT, 3))
+	rush_tag.position = Vector2(5, 96)
+	rush_tag.size = Vector2(114, 36)
+	rush_tag.add_theme_stylebox_override("panel", cozy_box(surface, 17, Color.TRANSPARENT, 4))
 	rush_rail_btn.add_child(rush_tag)
-	rush_rail_lbl = S.label(rush_tag, "0/8", Rect2(0, -2, 92, 28), 18, ink)
+	rush_rail_lbl = S.label(rush_tag, "0/8", Rect2(0, -2, 114, 36), 24, ink)
 	rush_rail_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	rush_rail_dot = make_dot(rush_rail_btn, Vector2(64, -4), "2×", Color("#00C48C"))
+	rush_rail_dot = make_dot(rush_rail_btn, Vector2(82, -6), "2×", Color("#00C48C"))
 	rush_rail_dot.visible = false
 	interactions.append(rush_rail_btn)
 
-	# --- RIGHT SIDE-RAIL (Floating Circular Game Badges!) ---
+	# --- RIGHT SIDE-RAIL (Floating Circular Game Badges, 50pt!) ---
 	rail = Control.new()
 	rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(rail)
 
 	# Badge 1: Gachapon Capsule (always visible)
-	gacha_rail_btn = button(rail, "", Rect2(0, 0, 96, 96), surface, open_page.bind(6))
+	gacha_rail_btn = button(rail, "", Rect2(0, 0, 124, 124), surface, open_page.bind(6))
 	for st_name in ["normal", "hover", "pressed"]:
 		var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
-		gacha_rail_btn.add_theme_stylebox_override(st_name, cozy_box(col, 48, ink, 7))
+		gacha_rail_btn.add_theme_stylebox_override(st_name, cozy_box(col, 62, Color.TRANSPARENT, 8))
 	attach_squash(gacha_rail_btn)
 	gacha_rail_btn.tooltip_text = "In-Store Gachapon"
 	var cap := Control.new()
 	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	S.place(gacha_rail_btn, cap, Rect2(14, 10, 68, 68))
+	S.place(gacha_rail_btn, cap, Rect2(18, 12, 88, 88))
 	cap.draw.connect(func():
-		cap.draw_circle(Vector2(34, 34), 25, ink)
-		cap.draw_circle(Vector2(34, 34), 22, coral.lerp(game.theme_pack.color("accent_coral"), 0.55))
-		cap.draw_arc(Vector2(34, 34), 22, 0, PI, 20, surface, 18.0)
-		cap.draw_arc(Vector2(34, 34), 23.5, 0, TAU, 24, ink, 3.5, true)
-		cap.draw_line(Vector2(11, 34), Vector2(57, 34), ink, 3.5)
-		cap.draw_circle(Vector2(34, 34), 7, gold.lerp(game.theme_pack.color("accent_gold"), 0.6))
-		cap.draw_arc(Vector2(34, 34), 7, 0, TAU, 16, ink, 2.5, true)
+		cap.draw_circle(Vector2(44, 44), 32, ink)
+		cap.draw_circle(Vector2(44, 44), 29, coral.lerp(game.theme_pack.color("accent_coral"), 0.55))
+		cap.draw_arc(Vector2(44, 44), 29, 0, PI, 24, surface, 23.0)
+		cap.draw_arc(Vector2(44, 44), 30.5, 0, TAU, 28, ink, 4.0, true)
+		cap.draw_line(Vector2(14, 44), Vector2(74, 44), ink, 4.0)
+		cap.draw_circle(Vector2(44, 44), 9.5, gold.lerp(game.theme_pack.color("accent_gold"), 0.6))
+		cap.draw_arc(Vector2(44, 44), 9.5, 0, TAU, 18, ink, 3.0, true)
 	)
 	var g_tag := Panel.new()
 	g_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	g_tag.position = Vector2(4, 74)
-	g_tag.size = Vector2(88, 28)
-	g_tag.add_theme_stylebox_override("panel", cozy_box(surface, 13, ink, 3))
+	g_tag.position = Vector2(5, 96)
+	g_tag.size = Vector2(114, 36)
+	g_tag.add_theme_stylebox_override("panel", cozy_box(surface, 17, Color.TRANSPARENT, 4))
 	gacha_rail_btn.add_child(g_tag)
-	var g_lbl := S.label(g_tag, "Gacha", Rect2(0, -2, 88, 28), 18, ink)
+	var g_lbl := S.label(g_tag, "Gacha", Rect2(0, -2, 114, 36), 24, ink)
 	g_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	gacha_rail_dot = make_dot(gacha_rail_btn, Vector2(64, -4), "2")
+	gacha_rail_dot = make_dot(gacha_rail_btn, Vector2(82, -6), "2")
 	gacha_rail_dot_lbl = gacha_rail_dot.get_child(0)
 	interactions.append(gacha_rail_btn)
 
 	# Badge 2: Daily Gift Box (contextual: hides once claimed!)
-	daily_rail_btn = button(rail, "", Rect2(0, 122, 96, 96), gold, func(): game.events.claim_daily())
+	daily_rail_btn = button(rail, "", Rect2(0, 152, 124, 124), gold, func(): game.events.claim_daily())
 	for st_name in ["normal", "hover", "pressed"]:
 		var col := gold.lightened(0.08) if st_name == "hover" else (gold.darkened(0.06) if st_name == "pressed" else gold)
-		daily_rail_btn.add_theme_stylebox_override(st_name, cozy_box(col, 48, ink, 7))
+		daily_rail_btn.add_theme_stylebox_override(st_name, cozy_box(col, 62, Color.TRANSPARENT, 8))
 	attach_squash(daily_rail_btn)
 	daily_rail_btn.tooltip_text = "Claim Daily Gift!"
 	var gift_icon := Control.new()
 	gift_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	S.place(daily_rail_btn, gift_icon, Rect2(14, 12, 68, 64))
+	S.place(daily_rail_btn, gift_icon, Rect2(18, 14, 88, 84))
 	gift_icon.draw.connect(func():
-		gift_icon.draw_style_box(cozy_box(coral.lerp(game.theme_pack.color("accent_coral"), 0.55), 8, ink, 4), Rect2(12, 24, 44, 34))
-		gift_icon.draw_style_box(cozy_box(surface, 6, ink, 3), Rect2(8, 16, 52, 13))
-		gift_icon.draw_rect(Rect2(30, 16, 8, 42), gold.lerp(game.theme_pack.color("accent_gold"), 0.6))
-		gift_icon.draw_circle(Vector2(26, 13), 7, coral.lerp(game.theme_pack.color("accent_coral"), 0.55))
-		gift_icon.draw_circle(Vector2(42, 13), 7, coral.lerp(game.theme_pack.color("accent_coral"), 0.55))
+		gift_icon.draw_style_box(cozy_box(coral.lerp(game.theme_pack.color("accent_coral"), 0.55), 10, Color.TRANSPARENT, 5), Rect2(16, 30, 56, 44))
+		gift_icon.draw_style_box(cozy_box(surface, 8, Color.TRANSPARENT, 4), Rect2(10, 20, 68, 17))
+		gift_icon.draw_rect(Rect2(39, 20, 10, 54), gold.lerp(game.theme_pack.color("accent_gold"), 0.6))
+		gift_icon.draw_circle(Vector2(34, 16), 9, coral.lerp(game.theme_pack.color("accent_coral"), 0.55))
+		gift_icon.draw_circle(Vector2(54, 16), 9, coral.lerp(game.theme_pack.color("accent_coral"), 0.55))
 	)
 	var d_tag := Panel.new()
 	d_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	d_tag.position = Vector2(6, 74)
-	d_tag.size = Vector2(84, 28)
-	d_tag.add_theme_stylebox_override("panel", cozy_box(surface, 13, ink, 3))
+	d_tag.position = Vector2(5, 96)
+	d_tag.size = Vector2(114, 36)
+	d_tag.add_theme_stylebox_override("panel", cozy_box(surface, 17, Color.TRANSPARENT, 4))
 	daily_rail_btn.add_child(d_tag)
-	var d_lbl := S.label(d_tag, "Gift!", Rect2(0, -2, 84, 28), 18, ink)
+	var d_lbl := S.label(d_tag, "Gift!", Rect2(0, -2, 114, 36), 24, ink)
 	d_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	make_dot(daily_rail_btn, Vector2(66, -4), "!")
+	make_dot(daily_rail_btn, Vector2(82, -6), "!")
 	interactions.append(daily_rail_btn)
 
 	# Badge 3: Live Event (Scooter Delivery or Food Critic)
-	event_rail_btn = button(rail, "", Rect2(0, 244, 96, 96), mint, tap_event_pill)
+	event_rail_btn = button(rail, "", Rect2(0, 304, 124, 124), mint, tap_event_pill)
 	for st_name in ["normal", "hover", "pressed"]:
 		var col := mint.lightened(0.08) if st_name == "hover" else (mint.darkened(0.06) if st_name == "pressed" else mint)
-		event_rail_btn.add_theme_stylebox_override(st_name, cozy_box(col, 48, ink, 7))
+		event_rail_btn.add_theme_stylebox_override(st_name, cozy_box(col, 62, Color.TRANSPARENT, 8))
 	attach_squash(event_rail_btn)
-	S.icon(event_rail_btn, game.theme_pack.texture("ui/icon_ramen.png"), Rect2(18, 12, 60, 60))
+	S.icon(event_rail_btn, game.theme_pack.texture("ui/icon_ramen.png"), Rect2(22, 14, 80, 80))
 	var e_tag := Panel.new()
 	e_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	e_tag.position = Vector2(-4, 74)
-	e_tag.size = Vector2(104, 28)
-	e_tag.add_theme_stylebox_override("panel", cozy_box(gold, 13, ink, 3))
+	e_tag.position = Vector2(0, 96)
+	e_tag.size = Vector2(124, 36)
+	e_tag.add_theme_stylebox_override("panel", cozy_box(gold, 17, Color.TRANSPARENT, 4))
 	event_rail_btn.add_child(e_tag)
-	event_rail_lbl = S.label(e_tag, "30s", Rect2(0, -2, 104, 28), 18, ink)
+	event_rail_lbl = S.label(e_tag, "30s", Rect2(0, -2, 124, 36), 24, ink)
 	event_rail_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	make_dot(event_rail_btn, Vector2(66, -4), "!")
+	make_dot(event_rail_btn, Vector2(82, -6), "!")
 	event_rail_btn.visible = false
 	event_pill = event_rail_btn
 	interactions.append(event_rail_btn)
 
-	# --- BOTTOM THUMB-ZONE (Floating Quest Strip + 5 Tactile Cozy Dock Buttons) ---
+	# --- BOTTOM THUMB-ZONE (Floating Quest Strip + 5 Plump Cozy Dock Buttons) ---
 	dock = Control.new()
 	dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dock)
 
-	# Floating Quest Strip directly above the 5-button dock (natural thumb reach!)
-	quest = button(dock, "", Rect2(20, -86, 1000, 72), surface, tap_quest)
+	# Floating Quest Strip directly above the 5-button dock (40pt+ comfortable tap!)
+	quest = button(dock, "", Rect2(16, -114, 1008, 98), surface, tap_quest)
 	for st_name in ["normal", "hover", "pressed"]:
 		var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
-		quest.add_theme_stylebox_override(st_name, cozy_box(col, 32, Color.TRANSPARENT, 6))
+		quest.add_theme_stylebox_override(st_name, cozy_box(col, 36, Color.TRANSPARENT, 7))
 	attach_squash(quest)
 	quest_ready = false
 	quest_check_badge = Panel.new()
 	quest_check_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	quest_check_badge.position = Vector2(14, 12)
-	quest_check_badge.size = Vector2(46, 46)
-	quest_check_badge.add_theme_stylebox_override("panel", cozy_box(tile, 23, Color.TRANSPARENT, 3))
+	quest_check_badge.position = Vector2(18, 18)
+	quest_check_badge.size = Vector2(58, 58)
+	quest_check_badge.add_theme_stylebox_override("panel", cozy_box(tile, 29, Color.TRANSPARENT, 4))
 	quest.add_child(quest_check_badge)
-	var qc_lbl := S.label(quest_check_badge, "★", Rect2(0, -2, 46, 46), 24, ink)
+	var qc_lbl := S.label(quest_check_badge, "★", Rect2(0, -2, 58, 58), 32, ink)
 	qc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	quest_meta = S.label(quest, "", Rect2(74, 4, 600, 26), 19, muted)
-	quest_text = S.label(quest, "", Rect2(74, 28, 610, 38), 25, ink)
-	quest_badge = S.label(quest, "", Rect2(710, 6, 268, 56), 24, ink)
+	quest_meta = S.label(quest, "", Rect2(90, 8, 600, 32), 24, muted)
+	quest_text = S.label(quest, "", Rect2(90, 40, 610, 46), 33, ink)
+	quest_badge = S.label(quest, "", Rect2(704, 12, 282, 68), 30, ink)
 	quest_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	interactions.append(quest)
 
@@ -489,31 +487,31 @@ func apply_theme() -> void:
 	for i in dock_items.size():
 		var item: Array = dock_items[i]
 		var target_page: int = item[1]
-		var b := button(dock, "", Rect2(18 + 202 * i, 0, 192, 134), surface, open_page.bind(target_page))
+		var b := button(dock, "", Rect2(15 + 204 * i, 0, 194, 162), surface, open_page.bind(target_page))
 		for st_name in ["normal", "hover", "pressed"]:
 			var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
-			b.add_theme_stylebox_override(st_name, cozy_box(col, 30, ink, 7))
+			b.add_theme_stylebox_override(st_name, cozy_box(col, 34, Color.TRANSPARENT, 8))
 		attach_squash(b)
 		interactions.append(b)
 		b.tooltip_text = HEADERS[target_page]
-		S.icon(b, game.theme_pack.texture(item[2]), Rect2(56, 10, 80, 72))
-		var title := S.label(b, item[0], Rect2(0, 86, 192, 42), 25, ink)
+		S.icon(b, game.theme_pack.texture(item[2]), Rect2(51, 10, 92, 86))
+		var title := S.label(b, item[0], Rect2(0, 100, 194, 52), 31, ink)
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var dot := make_dot(b, Vector2(158, -4))
+		var dot := make_dot(b, Vector2(158, -6))
 		dot.visible = false
 		dock_dots.append(dot)
 
 	# Sleek translucent room cue pill above Quest strip
 	var hint_back := Panel.new()
 	hint_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hint_back.position = Vector2(210, -138)
-	hint_back.size = Vector2(620, 40)
+	hint_back.position = Vector2(150, -174)
+	hint_back.size = Vector2(740, 48)
 	var h_style := StyleBoxFlat.new()
-	h_style.bg_color = Color(ink, 0.76)
-	h_style.set_corner_radius_all(20)
+	h_style.bg_color = Color(ink, 0.78)
+	h_style.set_corner_radius_all(24)
 	hint_back.add_theme_stylebox_override("panel", h_style)
 	dock.add_child(hint_back)
-	tip = S.label(hint_back, "", Rect2(14, 0, 592, 40), 20, surface)
+	tip = S.label(hint_back, "", Rect2(14, 0, 712, 48), 25, surface)
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_back.modulate.a = 0
 	layout()
@@ -534,9 +532,9 @@ func blocks_world(at: Vector2) -> bool:
 func _process(delta: float) -> void:
 	bob_time += delta
 	if is_instance_valid(daily_rail_btn) and daily_rail_btn.visible:
-		daily_rail_btn.position.y = 122.0 + sin(bob_time * 4.2) * 5.0
+		daily_rail_btn.position.y = 152.0 + sin(bob_time * 4.2) * 5.0
 	if is_instance_valid(event_rail_btn) and event_rail_btn.visible:
-		var base_y := 244.0 if (is_instance_valid(daily_rail_btn) and daily_rail_btn.visible) else 122.0
+		var base_y := 304.0 if (is_instance_valid(daily_rail_btn) and daily_rail_btn.visible) else 152.0
 		event_rail_btn.position.y = base_y + sin(bob_time * 4.8) * 5.0
 	if is_instance_valid(rush_rail_btn) and game.rush_charge >= game.RUSH_GOAL and game.fever <= 0.0:
 		rush_rail_btn.position.y = sin(bob_time * 5.2) * 5.0
@@ -559,12 +557,12 @@ func layout() -> void:
 		var ratio := viewport.y / maxf(window_size.y, 1.0)
 		safe_top = maxf(0.0, safe.position.y) * ratio
 		safe_bottom = maxf(0.0, window_size.y - safe.end.y) * ratio
-	top.position = Vector2(left, 20 + safe_top)
+	top.position = Vector2(left, 18 + safe_top)
 	if is_instance_valid(rail):
-		rail.position = Vector2(left + 924, 146 + safe_top)
+		rail.position = Vector2(left + 900, 158 + safe_top)
 	if is_instance_valid(left_rail):
-		left_rail.position = Vector2(left + 20, 146 + safe_top)
-	dock.position = Vector2(left, viewport.y - 160 - safe_bottom)
+		left_rail.position = Vector2(left + 16, 178 + safe_top)
+	dock.position = Vector2(left, viewport.y - 186 - safe_bottom)
 	if is_instance_valid(pane):
 		pane.position = Vector2(left, (viewport.y - pane.size.y) * 0.5)
 	if is_instance_valid(sub_card):
@@ -575,7 +573,7 @@ func layout() -> void:
 	if is_instance_valid(dialogue_card):
 		dialogue_card.position = Vector2(left + 26, viewport.y - safe_bottom - dialogue_card.size.y - 34)
 	if is_instance_valid(toast_card):
-		toast_card.position.x = left + 150
+		toast_card.position.x = left + 120
 
 func pop_widget(node: Control) -> void:
 	if not is_instance_valid(node): return
@@ -1170,31 +1168,31 @@ func toast(title: String, body: String) -> void:
 	var accent := gold.lerp(game.theme_pack.color("accent_gold"), 0.55) if is_gold else (mint.lerp(game.theme_pack.color("accent_mint"), 0.45) if is_mint else gold)
 	toast_card = Panel.new()
 	toast_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	toast_card.position = Vector2(0, -110)
-	toast_card.size = Vector2(740, 88)
-	toast_card.add_theme_stylebox_override("panel", cozy_box(surface, 44, ink, 6))
+	toast_card.position = Vector2(0, -130)
+	toast_card.size = Vector2(800, 114)
+	toast_card.add_theme_stylebox_override("panel", cozy_box(surface, 57, Color.TRANSPARENT, 7))
 	toast_card.z_index = 40
 	add_child(toast_card)
 	# Overlapping left circular emblem badge
 	var badge := Panel.new()
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.position = Vector2(10, 10)
-	badge.size = Vector2(64, 64)
-	badge.add_theme_stylebox_override("panel", cozy_box(accent, 32, ink, 4))
+	badge.position = Vector2(14, 14)
+	badge.size = Vector2(78, 78)
+	badge.add_theme_stylebox_override("panel", cozy_box(accent, 39, Color.TRANSPARENT, 4))
 	toast_card.add_child(badge)
 	if is_gold or is_mint:
-		var glyph := S.label(badge, "★" if is_gold else "✓", Rect2(0, -2, 64, 64), 32, ink)
+		var glyph := S.label(badge, "★" if is_gold else "✓", Rect2(0, -2, 78, 78), 38, ink)
 		glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	else:
-		S.icon(badge, game.theme_pack.texture("ui/coin_icon.png"), Rect2(10, 10, 44, 44))
-	toast_header = S.label(toast_card, title, Rect2(88, 10, 628, 36), 25, ink)
+		S.icon(badge, game.theme_pack.texture("ui/coin_icon.png"), Rect2(12, 12, 54, 54))
+	toast_header = S.label(toast_card, title, Rect2(108, 12, 666, 44), 32, ink)
 	toast_header.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	toast_body = S.label(toast_card, body, Rect2(88, 44, 628, 32), 20, muted)
+	toast_body = S.label(toast_card, body, Rect2(108, 56, 666, 40), 25, muted)
 	toast_body.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	layout()
 	toast_card.pivot_offset = toast_card.size * 0.5
 	toast_card.scale = Vector2(0.88, 0.88)
-	var target_y := top.position.y + 92.0
+	var target_y := top.position.y + 110.0
 	toast_anim = create_tween()
 	toast_anim.set_parallel(true)
 	toast_anim.tween_property(toast_card, "position:y", target_y, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)

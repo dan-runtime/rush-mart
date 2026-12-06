@@ -23,7 +23,6 @@ var shelves := {}
 var cafe_seats: Array[Sprite2D] = []
 var mochi_outfit_layer: Node2D
 var mochi_fever_tag: Panel
-var gacha_spot: Panel
 
 func setup(host: Node, id: String) -> void:
 	game = host
@@ -57,15 +56,11 @@ func apply_theme() -> void:
 	cafe_seats.clear()
 	mochi_outfit_layer = null
 	mochi_fever_tag = null
-	gacha_spot = null
 	for slot: Dictionary in theme_pack.tuned_slots(room_id):
 		slots[slot.id] = slot
 	for connection: Dictionary in room.connections:
 		add_door(connection)
 	furnish()
-	if room_id == Themes.IDS[1]:
-		gacha_spot = make_tag(hints, "Gachapon", Vector2(138, 1340), Vector2(204, 58), 24)
-		gacha_spot.add_theme_stylebox_override("panel", Style.box(theme_pack.color("surface").lerp(theme_pack.color("accent_gold"), 0.45), 26, theme_pack.color("ink")))
 	refresh_mochi_visuals()
 	queue_redraw()
 
@@ -245,11 +240,6 @@ func hover(point: Vector2, elapsed: float, enabled: bool) -> void:
 		door.tag.position.y = door.center.y - 28 + sin(elapsed * 2.3) * 6
 		door.tag.pivot_offset = Vector2(102, 28)
 		door.tag.scale = Vector2.ONE * (1.05 if hot else 1.0)
-	if is_instance_valid(gacha_spot):
-		var hot_g: bool = enabled and gacha_spot.get_global_rect().has_point(point)
-		gacha_spot.position.y = 1311 + sin(elapsed * 2.8) * 6
-		gacha_spot.pivot_offset = Vector2(102, 29)
-		gacha_spot.scale = Vector2.ONE * (1.06 if hot_g else 1.0)
 	if is_instance_valid(mochi_fever_tag) and mochi_fever_tag.visible:
 		mochi_fever_tag.scale = Vector2.ONE * (1.0 + 0.05 * sin(elapsed * 5.0))
 
@@ -265,9 +255,6 @@ func update_stock(stock: Array, capacity: int) -> void:
 		badge.get_child(0).text = "Refill  %d/%d" % [stock[index], capacity]
 
 func hit(world_point: Vector2) -> bool:
-	if is_instance_valid(gacha_spot) and gacha_spot.get_global_rect().has_point(world_point):
-		game.hud.open_page(6)
-		return true
 	if is_instance_valid(mochi_fever_tag) and mochi_fever_tag.visible and mochi_fever_tag.get_global_rect().has_point(world_point):
 		game.pet_cat()
 		return true

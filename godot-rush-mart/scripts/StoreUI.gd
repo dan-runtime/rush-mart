@@ -128,67 +128,93 @@ func apply_theme() -> void:
 	top = Control.new()
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(top)
-	var summary := panel(top, Rect2(12, 0, 1016, 106), surface, 36)
-	S.label(summary, "RUSH MART 24/7", Rect2(22, 9, 286, 46), 31, ink)
-	rank = S.label(summary, "", Rect2(22, 52, 290, 40), 21, muted)
-	var wallet := panel(summary, Rect2(312, 13, 198, 80), gold, 30)
-	S.icon(wallet, game.theme_pack.texture("ui/coin_icon.png"), Rect2(12, 18, 44, 44))
-	money = S.label(wallet, "", Rect2(62, 0, 130, 80), 30, ink)
-	var ticket_btn := button(summary, "", Rect2(518, 13, 128, 80), mint, open_page.bind(6), 28)
-	ticket_label = S.label(ticket_btn, "", Rect2(0, 0, 128, 80), 27, ink)
+	var summary := panel(top, Rect2(12, 0, 1016, 86), surface, 30)
+	S.label(summary, "RUSH MART", Rect2(20, 6, 236, 40), 29, ink)
+	rank = S.label(summary, "", Rect2(20, 44, 275, 34), 20, muted)
+	var wallet := panel(summary, Rect2(292, 11, 200, 64), gold, 26)
+	S.icon(wallet, game.theme_pack.texture("ui/coin_icon.png"), Rect2(10, 12, 40, 40))
+	money = S.label(wallet, "", Rect2(56, 0, 136, 64), 29, ink)
+	var ticket_btn := button(summary, "", Rect2(500, 11, 136, 64), mint, open_page.bind(6), 26)
+	var t_icon := Control.new()
+	t_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	S.place(ticket_btn, t_icon, Rect2(12, 15, 42, 34))
+	t_icon.draw.connect(func():
+		t_icon.draw_style_box(box(gold.lerp(game.theme_pack.color("accent_gold"), 0.5), 7, ink), Rect2(2, 4, 38, 26))
+		t_icon.draw_circle(Vector2(2, 17), 4.5, mint)
+		t_icon.draw_circle(Vector2(40, 17), 4.5, mint)
+		t_icon.draw_circle(Vector2(21, 17), 4.0, ink)
+	)
+	ticket_label = S.label(ticket_btn, "", Rect2(56, 0, 74, 64), 28, ink)
 	ticket_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ticket_btn.tooltip_text = "Golden Tickets — Tap to open Gachapon"
-	mute = button(summary, "", Rect2(656, 10, 112, 86), tile, game.toggle_sound, 25)
+	mute = button(summary, "", Rect2(646, 10, 114, 66), tile, game.toggle_sound, 24)
 	interactions.append(mute)
-	interactions.append(button(summary, "Theme", Rect2(776, 10, 112, 86), tile, open_page.bind(4), 25))
-	story_button = button(summary, "Story", Rect2(896, 10, 112, 86), mint, story_journal, 26)
+	interactions.append(button(summary, "Theme", Rect2(768, 10, 114, 66), tile, open_page.bind(4), 24))
+	story_button = button(summary, "Story", Rect2(890, 10, 114, 66), mint, story_journal, 25)
 	interactions.append(story_button)
 	interactions.append(ticket_btn)
 	for i in 4:
-		var b := button(top, game.ROOM_NAMES[i], Rect2(12 + 256 * i, 120, 248, 85), surface, game.visit.bind(i), 32)
+		var b := button(top, game.ROOM_NAMES[i], Rect2(12 + 256 * i, 96, 248, 60), surface, game.visit.bind(i), 27)
 		room_buttons.append(b)
 		interactions.append(b)
 		var lock := Control.new()
 		lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		S.place(b, lock, Rect2(199, 29, 27, 27))
+		S.place(b, lock, Rect2(204, 17, 25, 25))
 		lock.draw.connect(func():
-			lock.draw_arc(Vector2(12, 8), 6, PI, TAU, 12, ink, 3, true)
-			lock.draw_style_box(box(gold, 4, ink), Rect2(3, 8, 18, 15))
-			lock.draw_circle(Vector2(12, 15), 2, ink)
+			lock.draw_arc(Vector2(11, 7), 5.5, PI, TAU, 12, ink, 2.8, true)
+			lock.draw_style_box(box(gold, 4, ink), Rect2(3, 7, 17, 14))
+			lock.draw_circle(Vector2(11, 14), 2, ink)
 		)
 		lock_icons.append(lock)
-	quest = button(top, "", Rect2(98, 226, 844, 102), surface, tap_quest)
+	quest = button(top, "", Rect2(12, 166, 650, 72), surface, tap_quest)
 	quest_ready = false
-	quest_meta = S.label(quest, "", Rect2(24, 6, 570, 36), 23, muted)
-	quest_text = S.label(quest, "", Rect2(24, 40, 570, 56), 28, ink)
-	quest_badge = S.label(quest, "", Rect2(595, 8, 225, 86), 26, ink)
+	quest_meta = S.label(quest, "", Rect2(20, 4, 430, 28), 19, muted)
+	quest_text = S.label(quest, "", Rect2(20, 30, 435, 38), 24, ink)
+	quest_badge = S.label(quest, "", Rect2(455, 6, 182, 60), 23, ink)
 	quest_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	interactions.append(quest)
-	event_pill = button(top, "", Rect2(140, 338, 760, 62), gold, tap_event_pill, 25)
+	event_pill = button(top, "", Rect2(674, 166, 354, 72), gold, tap_event_pill, 23)
 	event_pill.visible = false
 	interactions.append(event_pill)
-	var fever_back := panel(top, Rect2(220, 408, 600, 54), coral, 22)
-	fever = S.label(fever_back, "", Rect2(0, 0, 600, 54), 25, ink)
+	var fever_back := panel(top, Rect2(220, 248, 600, 48), coral, 20)
+	fever = S.label(fever_back, "", Rect2(0, 0, 600, 48), 23, ink)
 	fever.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dock = Control.new()
 	dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dock)
 	var dock_items := [
-		["Decor", 0, "props/planter_front.png"],
+		["Decor", 0, "props/snack_shelf_front.png"],
 		["Staff", 1, "characters/manager.png"],
 		["Book", 5, "ui/icon_ramen.png"],
-		["Gacha", 6, "ui/coin_icon.png"],
+		["Gacha", 6, ""],
 		["R&D", 2, "ui/token_crate.png"],
 		["Clipboard", 3, "ui/clipboard_icon.png"]
 	]
 	for i in dock_items.size():
 		var item: Array = dock_items[i]
 		var target_page: int = item[1]
-		var b := button(dock, "", Rect2(8 + 172 * i, 0, 162, 140), surface, open_page.bind(target_page))
+		var b := button(dock, "", Rect2(8 + 172 * i, 0, 162, 134), surface, open_page.bind(target_page))
 		interactions.append(b)
 		b.tooltip_text = HEADERS[target_page]
-		S.icon(b, game.theme_pack.texture(item[2]), Rect2(44, 12, 74, 68))
-		var title := S.label(b, item[0], Rect2(0, 86, 162, 46), 25, ink)
+		if item[2] != "":
+			S.icon(b, game.theme_pack.texture(item[2]), Rect2(44, 10, 74, 66))
+		else:
+			# Custom painted Gachapon capsule icon
+			var cap := Control.new()
+			cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			S.place(b, cap, Rect2(44, 10, 74, 66))
+			cap.draw.connect(func():
+				cap.draw_circle(Vector2(37, 34), 26, ink)
+				cap.draw_circle(Vector2(37, 34), 23, coral.lerp(game.theme_pack.color("accent_coral"), 0.45))
+				cap.draw_rect(Rect2(14, 34, 46, 24), surface)
+				cap.draw_circle(Vector2(37, 34), 23, Color(0, 0, 0, 0))
+				cap.draw_arc(Vector2(37, 34), 23, 0, PI, 20, surface, 18.0)
+				cap.draw_arc(Vector2(37, 34), 24.5, 0, TAU, 24, ink, 3.5, true)
+				cap.draw_line(Vector2(13, 34), Vector2(61, 34), ink, 3.5)
+				cap.draw_circle(Vector2(37, 34), 7, gold.lerp(game.theme_pack.color("accent_gold"), 0.5))
+				cap.draw_arc(Vector2(37, 34), 7, 0, TAU, 16, ink, 2.5, true)
+			)
+		var title := S.label(b, item[0], Rect2(0, 82, 162, 44), 24, ink)
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	# A short room-specific cue, with no persistent bottom panel.
 	var hint_back := panel(dock, Rect2(126, -66, 788, 48), surface, 22)
@@ -243,12 +269,12 @@ func update_live() -> void:
 	update_quest()
 	money.text = digits(game.data.coins)
 	if is_instance_valid(ticket_label):
-		ticket_label.text = "🎟 %d" % game.data.tickets
+		ticket_label.text = "%d" % game.data.tickets
 	mute.text = "Sound" if game.data.sound_enabled else "Muted"
 	mute.tooltip_text = "Toggle sound"
 	update_event_pill()
 	fever.get_parent().visible = game.fever > 0
-	fever.get_parent().position.y = 408 if (is_instance_valid(event_pill) and event_pill.visible) else 341
+	fever.get_parent().position.y = 248
 	fever.text = "Rush Hour Fever   /   2× checkout   /   %ds" % ceili(game.fever)
 	for i in room_buttons.size():
 		var active: bool = game.current_room == i
@@ -801,15 +827,19 @@ func update_event_pill() -> void:
 	if not is_instance_valid(event_pill): return
 	if game.events.delivery_active:
 		event_pill.visible = true
-		event_pill.text = "SCOOTER DELIVERY!  Pack 3 items  ·  %ds  ›" % ceili(game.events.delivery_timer)
+		event_pill.text = "Delivery!  %ds  ›" % ceili(game.events.delivery_timer)
 	elif game.events.critic_ready:
 		event_pill.visible = true
-		event_pill.text = "FOOD CRITIC ARRIVED!  Tap for Store Review  ›"
+		event_pill.text = "Critic Review!  ›"
 	elif game.events.daily_ready():
 		event_pill.visible = true
-		event_pill.text = "DAILY GIFT READY!  Tap for Coins + Golden Ticket  ›"
+		event_pill.text = "Daily Gift!  ›"
 	else:
 		event_pill.visible = false
+	if is_instance_valid(quest):
+		var wide := not event_pill.visible
+		quest.size.x = 1016 if wide else 650
+		quest_badge.position.x = 816 if wide else 455
 
 func tap_event_pill() -> void:
 	if game.events.delivery_active:

@@ -11,6 +11,15 @@ const CHARM_SIZE := Vector2(116, 122)
 const CHARM_STEP := 122.0
 
 var game: Node
+const Overlay := preload("res://scripts/TutorialOverlay.gd")
+const DOCK_FEATURES := ["decor", "staff", "book", "research", "tabs"]
+const PAGE_FEATURES := ["decor", "staff", "research", "tabs", "settings", "book", "gacha"]
+var tutorial_overlay: Overlay
+var dock_buttons: Array[Button] = []
+var room_sign: Control
+var right_rail: Control
+var tray: Panel
+var chiller_buy: Button
 var top: Control
 var dock: Control
 var rail: Control
@@ -298,6 +307,10 @@ func apply_theme() -> void:
 	room_buttons.clear()
 	lock_icons.clear()
 	dock_dots.clear()
+	dock_buttons.clear()
+	if is_instance_valid(tutorial_overlay):
+		remove_child(tutorial_overlay)
+		tutorial_overlay.queue_free()
 	interactions.clear()
 	shields.clear()
 	if stamp_pulse: stamp_pulse.kill()
@@ -346,6 +359,9 @@ func apply_theme() -> void:
 	build_left_rail()
 	build_right_rail()
 	build_dock()
+	tutorial_overlay = Overlay.new()
+	add_child(tutorial_overlay)
+	tutorial_overlay.setup(game)
 	layout()
 	update_live()
 	if was_theme_picker: open_page(4)
@@ -419,6 +435,7 @@ func build_header() -> void:
 
 	# 5. Hanging wooden shop sign with a striped awning: the room switcher.
 	var shop_sign := Control.new()
+	room_sign = shop_sign
 	shop_sign.mouse_filter = Control.MOUSE_FILTER_STOP
 	S.place(top, shop_sign, Rect2(477, 106, 388, 100))
 	shop_sign.draw.connect(paint_sign.bind(shop_sign))
@@ -796,6 +813,7 @@ func build_left_rail() -> void:
 
 func build_right_rail() -> void:
 	rail = Control.new()
+	right_rail = rail
 	rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(rail)
 
@@ -862,7 +880,7 @@ func build_dock() -> void:
 	style_quest(false)
 
 	# Sculpted oak counter tray housing five cushioned tabs.
-	var tray := Panel.new()
+	tray = Panel.new()
 	tray.mouse_filter = Control.MOUSE_FILTER_STOP
 	tray.add_theme_stylebox_override("panel", S.trough(surface.lerp(edge, 0.62), 42.0, wood, bark, 10.0, 8.0, 0.30))
 	S.place(dock, tray, Rect2(0, -14, 1040, 192))
@@ -891,6 +909,7 @@ func build_dock() -> void:
 		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		b.pressed.connect(open_page.bind(target_page))
 		S.place(dock, b, Rect2(22 + 201 * i, 7, 192, 144))
+		dock_buttons.append(b)
 		interactions.append(b)
 		b.tooltip_text = HEADERS[target_page]
 		var sprite := S.icon(b, game.theme_pack.texture(item[2]), item[4])
@@ -988,10 +1007,15 @@ func style_quest(ready: bool) -> void:
 func cycle_room(delta: int) -> void:
 	var count: int = game.ROOM_NAMES.size()
 	var next_room: int = (game.current_room + delta + count) % count
-	game.visit(next_room)
+	for i in count:
+		if is_hud_visible(game.tutorial.ROOMS[next_room]):
+			game.visit(next_room)
+			return
+		next_room = (next_room + delta + count) % count
 
 func blocks_world(at: Vector2) -> bool:
 	if is_overlay_open(): return true
+	if is_instance_valid(tutorial_overlay) and tutorial_overlay.skip.is_visible_in_tree() and tutorial_overlay.skip.get_global_rect().has_point(at): return true
 	for control in interactions:
 		if control.is_visible_in_tree() and control.get_global_rect().has_point(at): return true
 	for control in shields:
@@ -1089,6 +1113,51 @@ func pop_widget(node: Control) -> void:
 	tw.tween_property(node, "scale", Vector2(1.12, 1.12), 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(node, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
+func is_hud_visible(feature_id: String) -> bool:
+	return game.tutorial.feature_visible(feature_id)
+
+func reveal_features() -> void:
+	story_button.visible = is_hud_visible("story")
+	room_sign.visible = is_hud_visible("room_sign")
+	ticket_panel.visible = is_hud_visible("gacha")
+	rate_tag.visible = is_hud_visible("idle")
+	rush_rail_btn.visible = is_hud_visible("rush")
+	promo_rail_btn.visible = is_hud_visible("promo")
+	left_rail.visible = rush_rail_btn.visible or promo_rail_btn.visible
+	gacha_rail_btn.visible = ticket_panel.visible
+	rail.visible = gacha_rail_btn.visible or daily_rail_btn.visible or event_rail_btn.visible
+	quest.visible = is_hud_visible("quest")
+	var count := 0
+	for i in dock_buttons.size():
+		dock_buttons[i].visible = is_hud_visible(DOCK_FEATURES[i])
+		if dock_buttons[i].visible: count += 1
+	dock.visible = quest.visible or count > 0
+	tray.visible = count > 0
+	tray.size.x = 35 + 201 * count
+	tray.position.x = (1040 - tray.size.x) / 2
+	var x := tray.position.x + 22
+	for tab in dock_buttons:
+		if tab.visible:
+			tab.position.x = x
+			x += 201
+
+func fly_coin(start: Vector2) -> void:
+	var coin := S.icon(self, game.theme_pack.texture("ui/coin_icon.png"), Rect2(start, Vector2(82, 82)))
+	coin.z_index = 90
+	var generation: int = game.session_generation
+	var flight := coin.create_tween()
+	flight.tween_method(func(t: float):
+		if generation != game.session_generation or not is_instance_valid(coin_icon):
+			coin.hide()
+			return
+		var dest := coin_icon.get_global_rect().get_center()
+		coin.position = start.bezier_interpolate(start + Vector2(-360, -180), dest + Vector2(-200, 270), dest, t) - coin.size / 2
+	, 0.0, 1.0, 0.58)
+	flight.tween_callback(func():
+		if generation == game.session_generation: pop_coins()
+		coin.queue_free()
+	)
+
 func update_live() -> void:
 	if not is_instance_valid(money): return
 	if is_instance_valid(star_ribbon_label):
@@ -1134,6 +1203,7 @@ func update_live() -> void:
 		promo_rail_lbl.text = "Promo" if game.promo_wait <= 0.0 else ("%ds" % ceili(game.promo_wait))
 		promo_rail_btn.modulate.a = 1.0 if game.promo_wait <= 0.0 else 0.72
 	update_event_pill()
+	reveal_features()
 	var fever_back: Control = fever.get_parent()
 	fever_back.visible = game.fever > 0
 	fever_back.queue_redraw()
@@ -1233,6 +1303,9 @@ func shade(alpha: float, callback: Callable) -> ColorRect:
 	return dim
 
 func tap_quest() -> void:
+	if game.tutorial.is_active() and not game.tutorial.allows_action("claim"):
+		game.tutorial.guide_current_step()
+		return
 	if game.story.complete():
 		var sq: Dictionary = game.side_quests.next_active()
 		if not sq.is_empty() and game.side_quests.is_ready(sq):
@@ -1353,6 +1426,8 @@ func show_dialogue(heading: String, lines: Array, done: Callable) -> void:
 	dialogue_next = button(dialogue_card, "", Rect2(656, 319, 291, 85), mint, advance_dialogue, 32)
 	var skip := button(dialogue_card, "Skip", Rect2(271, 319, 127, 85), tile, finish_dialogue, 25)
 	skip.visible = lines.size() > 1
+	if game.tutorial.is_active():
+		button(dialogue_card, "Skip Tutorial", Rect2(414, 319, 225, 85), tile, game.tutorial.skip_tutorial, 24)
 	layout()
 	render_dialogue()
 
@@ -1394,7 +1469,12 @@ func close_welcome() -> void:
 	game.acknowledge_offline()
 
 func open_page(index: int, note := "") -> void:
+	if not is_hud_visible(PAGE_FEATURES[index]):
+		game.tutorial.request_intro(PAGE_FEATURES[index])
+		return
+	if game.tutorial.is_active() and index != 4 and not (index == 0 and game.tutorial.allows_action("decor")): return
 	close_page()
+	if index == 0: game.tutorial.on_game_event("decor")
 	game.cancel_gesture()
 	page = index
 	game.merge_selection = -1
@@ -1423,6 +1503,8 @@ func open_page(index: int, note := "") -> void:
 	rebuild()
 
 func close_page() -> void:
+	if page == 0 and not game.data.decor[0] and game.tutorial.is_active() and game.data.ftue_step == "buy_chiller":
+		game.tutorial.advance_to("open_decor")
 	close_sub()
 	if is_instance_valid(curtain):
 		remove_child(curtain)
@@ -1473,17 +1555,21 @@ func description(card: Node, body: String, y: int, width := 915, height := 56, f
 
 func decor_page() -> void:
 	for i in game.DECOR.size():
+		if game.tutorial.is_active() and i != 0: continue
+		if game.DECOR[i][3] >= 2 and not is_hud_visible(game.tutorial.ROOMS[game.DECOR[i][3]]): continue
 		var entry: Array = game.DECOR[i]
 		var card := row(128)
 		var block: String = game.decor_block(i)
 		S.label(card, entry[0], Rect2(22, 6, 668, 54), 33, ink)
 		description(card, block if block != "" else game.ROOM_NAMES[entry[3]] + "  ·  " + entry[2], 58, 680)
 		var buy := button(card, "Owned" if game.data.decor[i] else "%s C" % digits(entry[1]), Rect2(721, 24, 205, 81), mint, game.buy_decor.bind(i), 28)
+		if i == 0: chiller_buy = buy
 		checks.append({"button": buy, "test": func(): return game.decor_block(i) != "" or game.data.coins < entry[1]})
 
 func staff_page() -> void:
 	var boosts := ["Auto-scan -0.9s", "Tips +12 C", "Shelf +2 cap", "Faster arrivals"]
 	for i in game.STAFF.size():
+		if not is_hud_visible(game.tutorial.ROOMS[game.STAFF[i][3]]): continue
 		var entry: Array = game.STAFF[i]
 		var card := row(174)
 		var level: int = game.data.staff[i]
@@ -1853,6 +1939,16 @@ func toast(title: String, body: String, priority := false) -> void:
 		if is_instance_valid(toast_card): toast_card.queue_free()
 	)
 
+func replay_guide() -> void:
+	close_page()
+	show_dialogue("MY FIRST SHIFT", [
+		["Mina", "Watch a shopper pick a snack. Tap the coin or the register to check them out."],
+		["Mina", "Tap shiny tips on the floor. Tap a low shelf to refill it."],
+		["Mina", "Serve three shoppers and claim the memo. Open Decor and buy the Chiller."],
+		["Mina", "Claim again, tap Street and pet Mochi. Come back to sell your first soda!"],
+		["Mina", "Hire a helper in Staff. Match two buns from R&D crates for Cheese Siopao."]
+	], game.offer_offline)
+
 func theme_page() -> void:
 	var sound_row := row(104)
 	S.label(sound_row, "Cozy Audio & Lo-Fi BGM", Rect2(24, 14, 580, 42), 30, ink)
@@ -1891,11 +1987,15 @@ func theme_page() -> void:
 		status.disabled = active or not available
 		if active: status.add_theme_stylebox_override("disabled", pillow(mint, 26.0, 4.0))
 	var note := row(100)
-	S.label(note, "Themes change the look, not your shop progress.", Rect2(23, 12, 908, 75), 28, muted)
+	S.label(note, "Themes keep your shop progress.", Rect2(23, 12, 480, 75), 25, muted)
+	if game.tutorial.is_active():
+		button(note, "Skip Tutorial", Rect2(504, 12, 436, 76), mint, game.tutorial.skip_tutorial, 26)
+	else:
+		button(note, "How to Play / Replay Guide", Rect2(504, 12, 436, 76), mint, replay_guide, 26)
 
 func update_event_pill() -> void:
 	if is_instance_valid(daily_rail_btn):
-		daily_rail_btn.visible = game.events.daily_ready()
+		daily_rail_btn.visible = is_hud_visible("daily") and game.events.daily_ready()
 	if not is_instance_valid(event_rail_btn): return
 	if game.events.delivery_active:
 		event_rail_btn.visible = true
@@ -1949,6 +2049,23 @@ func open_delivery_modal() -> void:
 
 func open_critic_modal() -> void:
 	var res: Dictionary = game.events.evaluate_critic_review()
+	if res.improved:
+		var ceremony := dialog("✦ STORE RATING UP ✦", 610, false)
+		var tier := "Neighborhood Favorite" if res.stars < 2 else ("Local Star" if res.stars < 3.5 else "City Landmark")
+		var stars := S.label(ceremony, "✦   ★   ✦", Rect2(30, 98, 892, 105), 78, a_gold)
+		var rating := S.label(ceremony, "%.1f → %.1f stars" % [res.previous, res.stars], Rect2(30, 205, 892, 94), 62, ink)
+		var title := S.label(ceremony, tier, Rect2(30, 300, 892, 72), 42, ink)
+		var reward := S.label(ceremony, "+%d C  ·  +1 Golden Ticket" % res.reward, Rect2(30, 378, 892, 64), 34, ink)
+		for label in [stars, rating, title, reward]: label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		stars.pivot_offset = stars.size / 2
+		var tw := stars.create_tween().set_loops()
+		tw.tween_property(stars, "scale", Vector2.ONE * 1.16, 0.55)
+		tw.tween_property(stars, "scale", Vector2.ONE, 0.55)
+		reset_confirm_cancel = show_review.bind(res)
+		button(ceremony, "Read the review", Rect2(34, 478, 884, 86), mint, dismiss_sub, 31)
+	else: show_review(res)
+
+func show_review(res: Dictionary) -> void:
 	var card := dialog("Mystery Food Critic Review!", 580)
 	S.icon(card, game.theme_pack.texture("characters/customer_vip.png"), Rect2(44, 114, 170, 230))
 	S.label(card, "Store Rating: ★ %.1f / 5.0" % float(res.stars), Rect2(240, 122, 670, 62), 42, ink)

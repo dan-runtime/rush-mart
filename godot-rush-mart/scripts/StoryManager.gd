@@ -63,6 +63,15 @@ func caption() -> String:
 	return QUESTS[d.story_step][0] if not complete() else "Our little store made it!"
 
 func guide() -> void:
+	if game.tutorial.is_active():
+		game.tutorial.guide_current_step()
+		return
+	if game.data.story_step == 6 and not game.tutorial.feature_visible("ramen"):
+		game.tutorial.request_intro("ramen")
+		return
+	if game.data.story_step == 8 and not game.tutorial.feature_visible("backroom"):
+		game.tutorial.request_intro("backroom")
+		return
 	match game.data.story_step:
 		1, 5, 6, 8:
 			if game.data.story_step == 6 and game.data.decor[1]: game.hud.open_page(1)
@@ -71,7 +80,7 @@ func guide() -> void:
 		2: game.visit(0)
 		3: game.hud.open_page(1)
 		4: game.hud.open_page(2)
-		0, 7: game.visit(1)
+		0, 7: game.tutorial.guide_current_step()
 		9: game.hud.open_page(0, "Grow your facilities, crew and recipe book to reach Gold.")
 
 func ready() -> bool:
@@ -90,7 +99,7 @@ func ready() -> bool:
 	return false
 
 func claim() -> void:
-	if not ready() or game.hud.is_overlay_open(): return
+	if not game.tutorial.allows_action("claim") or not ready() or game.hud.is_overlay_open(): return
 	var previous := chapter()
 	var reward: Array = QUESTS[game.data.story_step]
 	game.data.coins += reward[1]
@@ -99,9 +108,10 @@ func claim() -> void:
 	game.data.story_step += 1
 	var scene := chapter() if chapter() != previous else (CHAPTERS.size() if complete() else -1)
 	if scene >= 0: game.data.story_pending = scene
+	game.tutorial.on_game_event("claim")
 	game.commit("upgrade")
 	if scene >= 0: play(scene, true)
-	else: game.hud.toast("Quest complete", "+%d C  ·  +%d XP  ·  +1 Ticket" % [reward[1], reward[2]])
+	elif not game.tutorial.is_active(): game.hud.toast("Quest complete", "+%d C  ·  +%d XP  ·  +1 Ticket" % [reward[1], reward[2]])
 
 func resume() -> void:
 	var pending: int = game.data.story_pending
@@ -112,9 +122,12 @@ func play(scene: int, pending := false) -> void:
 	if scene < 0 or scene > chapter() and not (scene == CHAPTERS.size() and complete()): return
 	var heading: String = "PROLOGUE  /  " + TITLE if scene == 0 else (
 		"EPILOGUE  /  OUR OWN STORE" if scene == CHAPTERS.size() else "CHAPTER %d  /  %s" % [scene + 1, CHAPTERS[scene]])
+	var generation: int = game.session_generation
 	game.hud.show_dialogue(heading, SCENES[scene], func():
+		if generation != game.session_generation: return
 		if pending and game.data.story_pending == scene:
 			game.data.story_pending = -1
+			game.tutorial.on_game_event("dialogue")
 			game.commit()
 		game.offer_offline()
 	)

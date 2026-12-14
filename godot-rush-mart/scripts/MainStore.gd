@@ -1,5 +1,12 @@
 extends Node2D
 
+const Tutorial := preload("res://scripts/TutorialManager.gd")
+enum TutorialMode { NORMAL, BYPASS, TEST_GUIDED }
+var tutorial_mode := TutorialMode.NORMAL
+var tutorial := Tutorial.new(self)
+var pending_orders: Array[int] = []
+var manual_streak := 0
+
 const Story := preload("res://scripts/StoryManager.gd")
 const Save := preload("res://scripts/SaveManager.gd")
 const Synth := preload("res://scripts/SfxSynth.gd")
@@ -150,7 +157,7 @@ func _ready() -> void:
 	visit(1)
 	update_stock()
 	accrue_offline(data.last_played_unix)
-	story.resume()
+	tutorial.start_or_resume()
 	if OS.has_feature("web"):
 		web_document = JavaScriptBridge.get_interface("document")
 		if web_document != null:
@@ -187,7 +194,7 @@ func base_idle_rate_per_min() -> float:
 func accrue_offline(since: int, now := int(Time.get_unix_time_from_system())) -> void:
 	last_active_unix = now
 	var seconds := clampi(now - since, 0, 28800)
-	if since > 0 and seconds >= 60:
+	if (tutorial.feature_visible("idle") or not tutorial.is_active() and data.staff[0] > 0) and since > 0 and seconds >= 60:
 		var earnings := floori(float(seconds) / 60.0 * base_idle_rate_per_min())
 		data.coins += earnings
 		data.offline_coins += earnings
@@ -195,7 +202,7 @@ func accrue_offline(since: int, now := int(Time.get_unix_time_from_system())) ->
 	commit()
 
 func offer_offline() -> void:
-	if data.offline_coins > 0 and not hud.is_overlay_open(): hud.welcome_back()
+	if not tutorial.is_active() and data.offline_coins > 0 and not hud.is_overlay_open(): hud.welcome_back()
 
 func acknowledge_offline() -> void:
 	data.offline_coins = 0
@@ -208,6 +215,13 @@ func reset_save() -> bool:
 	fresh.persist = data.persist
 	data = fresh
 	session_generation += 1
+	tutorial = Tutorial.new(self)
+	pending_orders.clear()
+	manual_streak = 0
+	if is_instance_valid(hud.dialogue_shade):
+		hud.dialogue_done = func(): pass
+		hud.finish_dialogue()
+	hud.tutorial_overlay.reset()
 
 	hud.close_page()
 	hud.clear_toast()
@@ -251,7 +265,7 @@ func reset_save() -> bool:
 	sfx.set_fever_tempo(false)
 	visit(1)
 	update_stock()
-	story.resume()
+	tutorial.start_or_resume()
 	return true
 
 func _notification(what: int) -> void:
@@ -296,6 +310,9 @@ func slot_visible(room_id: String, key: String) -> bool:
 
 func visit(index: int) -> bool:
 	if index < 0 or index >= rooms.size(): return false
+	if current_room >= 0 and index != current_room:
+		if not tutorial.feature_visible(Tutorial.ROOMS[index]): return false
+		if tutorial.is_active() and data.ftue_step != "serve_drink" and not (index == 0 and data.ftue_step in ["visit_street", "pet_mochi", "claim_mochi"] or index == 1 and data.ftue_step == "return_mart"): return false
 	if not room_open(index):
 		hud.open_page(0, "Unlock %s in Decor" % ROOM_NAMES[index])
 		return false
@@ -312,7 +329,8 @@ func visit(index: int) -> bool:
 	camera.position = camera_target
 	camera.force_update_scroll()
 	hud.update_live()
-	hud.show_room_tip(index)
+	if index == 0 and tutorial.is_active() and data.ftue_step == "visit_street": tutorial.on_game_event("street")
+	if not tutorial.is_active(): hud.show_room_tip(index)
 	return true
 
 func cancel_gesture() -> void:
@@ -322,6 +340,7 @@ func cancel_gesture() -> void:
 	pinching = false
 
 func zoom_at(at: Vector2, next: float, from := Vector2.INF) -> void:
+	if tutorial.is_active(): return
 	var bounded_zoom := clampf(next, MIN_ZOOM, MAX_ZOOM)
 	var center := get_viewport_rect().size / 2.0
 	if from == Vector2.INF: from = at
@@ -336,7 +355,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.keycode == KEY_ESCAPE:
 			if not hud.dismiss() and get_window().mode == Window.MODE_FULLSCREEN: toggle_fullscreen()
 			get_viewport().set_input_as_handled()
-	if hud.is_overlay_open() or pinching: return
+	if tutorial.is_active() or hud.is_overlay_open() or pinching: return
 	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION: return
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
@@ -361,6 +380,9 @@ func _input(event: InputEvent) -> void:
 			or event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and event.device != InputEvent.DEVICE_ID_EMULATION
 			or event is InputEventKey and event.pressed and not event.echo and event.keycode != KEY_ESCAPE):
 			sfx.wake_on_gesture()
+	if tutorial.is_active() and hud.tutorial_overlay.filter_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventScreenTouch:
 		if event.pressed and not hud.blocks_world(event.position):
 			if fingers.is_empty():
@@ -424,25 +446,34 @@ func toggle_fullscreen() -> void:
 		window.mode = Window.MODE_FULLSCREEN
 
 func tap_world(at: Vector2) -> void:
-	if current_room == 1 and not line.is_empty():
-		var first := line[0]
-		if first.at_register and (first.bubble.get_global_rect().grow(22).has_point(at) or rooms[1].opaque(first.avatar, at)):
-			scan()
-			return
+	if hud.is_overlay_open(): return
 	if current_room == 1:
 		for coin in tip_coins:
-			if coin.position.distance_to(at) <= 53.0:
+			if tutorial.allows_action("tip") and coin.position.distance_to(at) <= 53.0:
 				tip_coins.erase(coin)
 				coin.hide()
 				coin.queue_free()
-				var tip_val := roundi(25.0 * gacha.tip_multiplier())
+				var tip_val := 25 if data.ftue_tip_pending else roundi(25.0 * gacha.tip_multiplier())
 				data.coins += tip_val
 				rooms[1].popup(at - Vector2(0, 80), "+%d C" % tip_val)
+				hud.fly_coin(coin.get_global_transform_with_canvas().origin)
+				if data.ftue_tip_pending:
+					rooms[1].spawn_hearts(rooms[1].anchor("manager") - Vector2(0, 175), 1)
+					tutorial.on_game_event("tip")
 				commit("tip")
 				return
-	rooms[current_room].hit(at)
+	if current_room == 1 and not line.is_empty():
+		var first: Customer = line[0]
+		if tutorial.allows_action("scan") and first.at_register and (
+			rooms[1].opaque(rooms[1].props.checkout, at)
+			or first.bubble.get_global_rect().grow(22).has_point(at)
+			or rooms[1].opaque(first.avatar, at)
+		):
+			scan()
+			return
+	if not rooms[current_room].hit(at) and tutorial.is_active(): hud.tutorial_overlay.pulse()
 
-func drop_tip(at: Vector2) -> void:
+func drop_tip(at: Vector2, persistent := false) -> void:
 	if tip_coins.size() >= 3: return
 	var coin := Sprite2D.new()
 	coin.position = at
@@ -453,6 +484,7 @@ func drop_tip(at: Vector2) -> void:
 	var glow := coin.create_tween().set_loops()
 	glow.tween_property(coin, "self_modulate", Color(1.25, 1.16, 0.85), 0.58)
 	glow.tween_property(coin, "self_modulate", Color.WHITE, 0.58)
+	if persistent: return
 	var gen := session_generation
 	await get_tree().create_timer(28.0).timeout
 	if gen != session_generation: return
@@ -482,27 +514,42 @@ func _process(delta: float) -> void:
 	camera.position = bounded(camera.position.lerp(camera_target, blend), zoom_now)
 	var pointer := get_viewport().get_mouse_position()
 	rooms[current_room].hover(get_global_mouse_position(), elapsed, not dragging and fingers.is_empty() and not hud.blocks_world(pointer))
+	var lit := phase_levels(visual_phase())
+	var ease_light := 1.0 - exp(-2.2 * delta)
+	lit_sunset = lerpf(lit_sunset, float(lit.sunset), ease_light)
+	lit_night = lerpf(lit_night, float(lit.night), ease_light)
+	tutorial.tick(delta)
+	hud_wait += delta
+	if hud_wait >= 0.22:
+		hud_wait = 0
+		hud.update_live()
+		if tutorial.allows_live_events():
+			if tutorial.feature_visible("tabs"): check_notice()
+			offer_offline()
+	if not tutorial.allows_normal_spawns(): return
+	if not hud.is_overlay_open():
+		for guest in line: guest.wait_patiently(delta)
 	fever = maxf(0, fever - delta)
 	sfx.set_fever_tempo(fever > 0.0)
 	events.tick(delta)
 	combo_wait = maxf(0, combo_wait - delta)
-	if combo_wait == 0: combo = 0
+	if combo_wait == 0:
+		combo = 0
+		manual_streak = 0
 	cat_wait = maxf(0, cat_wait - delta)
 	vending_wait = maxf(0, vending_wait - delta)
 	promo_wait = maxf(0, promo_wait - delta)
 	simulation_phase = fposmod(simulation_phase + delta / PHASE_SECONDS, 1.0)
 	data.sim_phase = simulation_phase
-	var lit := phase_levels(visual_phase())
-	var ease_light := 1.0 - exp(-2.2 * delta)
-	lit_sunset = lerpf(lit_sunset, float(lit.sunset), ease_light)
-	lit_night = lerpf(lit_night, float(lit.night), ease_light)
+	if has_queue_room() and not pending_orders.is_empty():
+		if spawn_shopper(false, pending_orders[0]) != null: pending_orders.pop_front()
 	spawn_wait -= delta
 	var max_browsers := 2 if data.decor.count(true) >= 3 else 1
 	if browsing.size() < max_browsers and has_queue_room() and spawn_wait <= 0:
 		spawn_shopper()
 	if data.staff[0] > 0 and not hud.resume_modal and not line.is_empty() and line[0].at_register:
 		scan_wait += delta
-		if scan_wait > 4.8 - data.staff[0] * 0.9: scan()
+		if scan_wait > 4.8 - data.staff[0] * 0.9: scan(true)
 	if data.staff[2] > 0:
 		stock_wait += delta
 		if stock_wait > 9.0 - data.staff[2] * 1.4:
@@ -515,12 +562,6 @@ func _process(delta: float) -> void:
 		tips_wait += delta
 		var cafe_interval := maxf(6.5, (22.0 - 3.0 * float(data.staff[1])) / (1.55 if data.decor[11] else 1.0))
 		if tips_wait >= cafe_interval: cafe_tips()
-	hud_wait += delta
-	if hud_wait >= 0.22:
-		hud_wait = 0
-		hud.update_live()
-		check_notice()
-		offer_offline()
 
 func entrance() -> Vector2:
 	var door := rooms[1].doorway("automatic_entrance")
@@ -537,18 +578,24 @@ func unreserved_stations() -> Array[int]:
 
 ## Returns the new shopper, or null when the queue is full or every stocked item
 ## is already reserved. VIP status is decided here and never changed afterwards.
-func spawn_shopper(force_vip := false) -> Customer:
+func spawn_shopper(force_vip := false, forced_station := -1) -> Customer:
+	if forced_station < 0 and not tutorial.allows_normal_spawns(): return null
 	if not has_queue_room(): return null
 	var stage := rooms[1]
 	var in_stock := unreserved_stations()
 	if in_stock.is_empty():
 		spawn_wait = 1.0
 		return null
-	var reg: Dictionary = codex.pick_visitor()
+	var guided := tutorial.is_active()
+	var reg: Dictionary = Codex.REGULARS[mini(data.customers_served, 3)] if guided else codex.pick_visitor()
 	var fav_id := str(reg.fav)
 	var index: int = menu.serving_station(fav_id, in_stock)
 	var menu_item: Dictionary
-	if index >= 0:
+	if forced_station >= 0:
+		if forced_station not in in_stock: return null
+		index = forced_station
+		menu_item = menu.item_for_station(index)
+	elif index >= 0:
 		menu_item = menu.item_by_id(fav_id)
 	else:
 		index = in_stock.pick_random()
@@ -559,8 +606,10 @@ func spawn_shopper(force_vip := false) -> Customer:
 	c.menu_item_id = menu_item.id
 	c.is_fav_order = (menu_item.id == fav_id)
 	var premium: bool = force_vip or randf() < (0.62 if fever > 0 else 0.12) or str(reg.sprite) == "customer_vip"
+	if guided: premium = false
+	sfx.cue("door")
 	var key := "customer_vip" if premium and str(reg.sprite) == "customer_vip" else str(reg.sprite)
-	c.setup(theme_pack, key, menu_item.icon, premium, randf() < 0.4, reg)
+	c.setup(theme_pack, key, menu_item.icon, premium, not guided and randf() < 0.4, reg)
 	c.speed = (405.0 if fever > 0 else 335.0) * gacha.speed_multiplier()
 	c.position = entrance()
 	browsing.append(c)
@@ -579,7 +628,7 @@ func spawn_shopper(force_vip := false) -> Customer:
 	c.walk([lane, turn, browse], func():
 		if gen != session_generation: return
 		c.bubble.show()
-		if randf() < 0.38: c.say(STOCK_KEYS[index])
+		if not guided and randf() < 0.38: c.say(STOCK_KEYS[index])
 		await get_tree().create_timer(0.8).timeout
 		if gen != session_generation: return
 		while suspended and is_instance_valid(c) and c.is_inside_tree():
@@ -613,9 +662,14 @@ func align_line() -> void:
 		var route: Array = [target]
 		if c.position.x < target.x - 160.0:
 			route.push_front(Vector2(target.x - 84.0, c.position.y))
+		var generation := session_generation
 		c.walk(route, func():
+			if generation != session_generation: return
 			c.at_register = line.find(c) == 0
 			c.show_checkout(c.at_register)
+			if c.at_register:
+				if tutorial.is_active(): c.bubble.scale = Vector2.ONE * 1.18
+				tutorial.on_game_event("ready")
 		)
 
 func night_owl_bonus(regular_id: String) -> bool:
@@ -632,7 +686,8 @@ func checkout_pay(c: Customer) -> int:
 		pay = roundi(float(pay) * 1.15)
 	return pay
 
-func scan() -> void:
+func scan(automatic := false) -> void:
+	if not tutorial.allows_action("scan"): return
 	if line.is_empty() or not line[0].at_register: return
 	var c: Customer = line.pop_front()
 	var station := c.station
@@ -655,7 +710,9 @@ func scan() -> void:
 		return
 	combo = mini(9, combo + 1)
 	combo_wait = 28.0
-	var pay := checkout_pay(c)
+	manual_streak = 0 if automatic else manual_streak + 1
+	var first_sale := tutorial.is_active() and data.ftue_step == "scan_first"
+	var pay := menu.sale_price(c.menu_item_id) if first_sale else checkout_pay(c)
 	var night_bonus := night_owl_bonus(c.regular_id)
 	data.customers_served += 1
 	side_quests.note_event("serve")
@@ -666,23 +723,38 @@ func scan() -> void:
 		rush_charge = mini(RUSH_GOAL, rush_charge + 1)
 	if c.regular_id != "":
 		codex.record_visit(c.regular_id, c.is_fav_order)
-	if randf() < (0.25 + codex.tip_bonus_chance() + side_quests.tip_bonus_chance()):
+	if not tutorial.is_active() and randf() < (0.25 + codex.tip_bonus_chance() + side_quests.tip_bonus_chance()):
 		# Drop tips in open floor area beside/above the register, well clear of bottom Quest Strip!
 		var landing := Vector2(randf_range(530.0, 650.0), randf_range(1335.0, 1410.0))
 		drop_tip(landing)
-	rooms[1].celebrate_checkout(c.position, c.is_fav_order)
+	rooms[1].celebrate_checkout(c.position, c.is_fav_order, c.order)
+	c.leave_happy()
+	if current_room == 1: hud.fly_coin(c.get_global_transform_with_canvas() * Vector2(0, -133))
 	var suffix := ""
 	if c.is_fav_order: suffix += " ♥"
-	if night_bonus: suffix += " ☽"
-	rooms[1].popup(c.position - Vector2(0, 230), "*BEEP!*   +%d C%s" % [pay, " " + suffix if suffix != "" else ""])
-	if combo > 1: rooms[1].popup(c.position - Vector2(0, 299), "Rush Combo  ×%d" % combo)
+	if night_bonus and not first_sale: suffix += " ☽"
+	rooms[1].popup(c.position - Vector2(0, 230), "+%d C%s" % [pay, " " + suffix if suffix != "" else ""])
+	var praise := ""
+	match manual_streak:
+		2: praise = "Nice!"
+		3: praise = "Great service!"
+		8: praise = "Rush Ready!"
+		_:
+			if manual_streak >= 5: praise = "Smooth shift!"
+	if praise != "" and not first_sale: rooms[1].popup(c.position - Vector2(0, 299), praise)
 	c.walk(way_out, c.queue_free)
 	align_line()
 	data.coins += pay
+	tutorial.on_game_event("sale", {"manual": not automatic, "regular": c.regular_id != ""})
 	commit("scan")
 
 func update_stock() -> void:
 	rooms[1].update_stock(data.stock, capacity())
+	if not tutorial.is_active() and not data.low_stock_tipped:
+		for index: int in rooms[1].shelves:
+			if data.stock[index] <= 2:
+				tutorial.refill_pending = true
+				break
 
 func capacity() -> int:
 	return 6 + 2 * int(data.staff[2])
@@ -710,7 +782,8 @@ func cafe_tips() -> void:
 
 func pet_cat() -> void:
 	if not rooms[0].props.has("sleeping_tabby"): return
-	if events.mochi_fever_ready:
+	if not tutorial.allows_action("pet"): return
+	if tutorial.allows_live_events() and events.mochi_fever_ready:
 		data.mochi_petted = true
 		data.mochi_pets += 1
 		data.coins += 25
@@ -729,6 +802,7 @@ func pet_cat() -> void:
 	rooms[0].spawn_hearts(cat.global_position - Vector2(0, 70), 3)
 	rooms[0].popup(cat.global_position - Vector2(45, 70), "Purr…  +25 C")
 	data.coins += 25
+	tutorial.on_game_event("pet")
 	commit("purr")
 
 func use_vending(key: String) -> void:
@@ -759,6 +833,7 @@ func idle_rate_per_min() -> int:
 	return maxi(1, roundi(base_idle_rate_per_min()))
 
 func trigger_rush_boost() -> bool:
+	if not tutorial.feature_visible("rush"): return false
 	if rush_charge < RUSH_GOAL or fever > 0.0: return false
 	rush_charge = 0
 	fever = 20.0
@@ -771,6 +846,7 @@ func trigger_rush_boost() -> bool:
 ## Cooldown, promo count and the every-5th VIP wave are spent only when the
 ## promo does something: a shopper walks in, or a full queue pays a promo tip.
 func street_promote() -> bool:
+	if not tutorial.feature_visible("promo"): return false
 	if promo_wait > 0.0: return false
 	var vip_wave: bool = (data.promos_used + 1) % 5 == 0
 	var ripple_at := entrance() if current_room == 1 else Vector2(540, 1180)
@@ -864,11 +940,13 @@ func rank_name() -> String:
 
 func decor_block(index: int) -> String:
 	if data.decor[index]: return "Installed"
+	if DECOR[index][3] >= 2 and not tutorial.feature_visible(Tutorial.ROOMS[DECOR[index][3]]): return "Keep serving to unlock"
 	if index == 11 and not room_open(2): return "Unlock Ramen first"
 	if index == 12 and not room_open(3): return "Unlock Backroom first"
 	return ""
 
 func buy_decor(index: int) -> void:
+	if not tutorial.allows_action("buy", {"index": index}): return
 	var cost: int = DECOR[index][1]
 	if decor_block(index) != "" or data.coins < cost: return
 	data.coins -= cost
@@ -877,21 +955,40 @@ func buy_decor(index: int) -> void:
 	if hud.page == 0:
 		hud.close_page()
 		visit(target)
-	rooms[target].furnish(true)
+	rooms[target].furnish(index != 0)
+	if index == 0: rooms[1].install_chiller()
+	if tutorial.is_active(): tutorial.on_game_event("bought")
+	elif index in [0, 4]:
+		var station := 2 if index == 0 else 3
+		if spawn_shopper(false, station) == null: pending_orders.append(station)
+	elif index in [1, 11]:
+		for seat in rooms[2].cafe_seats: rooms[2].spawn_hearts(seat.global_position - Vector2(0, 96), 2)
 	for stage in rooms: stage.update_doors()
 	update_stock()
 	commit("upgrade", true)
-	hud.toast("New fixture installed", DECOR[index][0])
+	if index != 0: hud.toast("New fixture installed", DECOR[index][0])
 
 func staff_cost(index: int) -> int:
 	return roundi(STAFF[index][1] * pow(1.65, data.staff[index]))
 
 func buy_staff(index: int) -> void:
+	if not tutorial.feature_visible("staff"): return
 	var cost := staff_cost(index)
 	if not room_open(STAFF[index][3]) or data.staff[index] >= 3 or data.coins < cost: return
 	data.coins -= cost
 	data.staff[index] += 1
-	rooms[STAFF[index][3]].furnish(true)
+	var stage: Stage = rooms[STAFF[index][3]]
+	stage.furnish(true)
+	if data.staff[index] == 1 and index in [0, 2]:
+		if hud.page == 1:
+			hud.close_page()
+			visit(STAFF[index][3])
+		if index == 0:
+			scan_wait = 3.3
+			if line.is_empty() and browsing.is_empty(): spawn_shopper()
+		else:
+			stage.spawn_sparkles(stage.anchor("restocker") - Vector2(0, 80))
+			stock_wait = 7.0
 	update_stock()
 	commit("upgrade", true)
 	hud.toast("Welcome to the crew" if data.staff[index] == 1 else "Training complete", STAFF[index][0])
@@ -909,6 +1006,9 @@ func open_crate() -> void:
 	if data.bag.is_empty():
 		data.bag = INGREDIENTS.duplicate() + INGREDIENTS.duplicate()
 		data.bag.shuffle()
+		if data.recipes.is_empty() and data.board.count("") == data.board.size() and data.parts.is_empty():
+			for i in 2: data.bag.erase("bun")
+			data.bag.append_array(["bun", "bun"])
 	data.board[slot] = data.bag.pop_back()
 	commit("restock", true)
 

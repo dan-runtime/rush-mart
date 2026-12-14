@@ -174,6 +174,7 @@ func run() -> void:
 	game = Main.instantiate()
 	game.data = Save.new(false)
 	game.theme_pack.prefs_path = PREFS_QA
+	game.tutorial_mode = game.TutorialMode.BYPASS
 	root.add_child(game)
 	await process_frame
 	expect(game.hud.is_overlay_open() and game.hud.dialogue_speaker.text == "Mina", "fresh save opens the prologue automatically")
@@ -499,6 +500,11 @@ func run() -> void:
 	test_reset(temp_save)
 	expect(game.data.tickets == 2 and game.data.gacha_pulls == 0 and game.data.store_stars == 1.0, "reset clears all v9 Mega-Hook fields")
 	await test_v11_1()
+	game.sfx.set_enabled(false)
+	root.remove_child(game)
+	game.queue_free()
+	await process_frame
+	expect(await test_guided_ftue(), "the guided test suite reaches its final checkpoint")
 	game.hud.close_page()
 	game.set_process(false)
 	game.sfx.set_enabled(false)
@@ -600,7 +606,7 @@ func uid_lines(ics: String) -> Array[String]:
 ## v11.1 hardening regressions. Starts from the fresh Day-1 game left by test_reset().
 func test_v11_1() -> void:
 	if is_instance_valid(game.hud.dialogue_card): press(game.hud.dialogue_card, "Skip")
-	expect(str(ProjectSettings.get_setting("application/config/version")) == "11.2.0", "project version is 11.2.0")
+	expect(str(ProjectSettings.get_setting("application/config/version")) == "12.0.0", "project version is 12.0.0")
 	expect(game.sfx.channels.size() == 3 and game.sfx.SFX_CHANNELS == 3, "sound cues use a pool of three channels")
 
 	# 1. Queue capacity: extra spawns and promos never create a 4th shopper.
@@ -737,11 +743,16 @@ func test_v11_1() -> void:
 	expect(game.side_quests.summary_text() == "Day +0% · Midnight +5%", "the Requests header separates Day and Midnight bonuses")
 	var owls_night := 0
 	var owls_day := 0
-	for i in 600:
+	# Pair the random streams so the 65% discovery roll is identical for
+	# day and night. Only the simulated clock changes between paired draws.
+	for i in 6000:
+		seed(120000 + i)
 		game.simulation_phase = 0.80
 		if game.codex.pick_visitor().id in game.NIGHT_OWLS: owls_night += 1
+		seed(120000 + i)
 		game.simulation_phase = 0.15
 		if game.codex.pick_visitor().id in game.NIGHT_OWLS: owls_day += 1
+	randomize()
 	expect(owls_night > owls_day, "simulated midnight brings more Night Owls")
 	probe.free()
 	game.simulation_phase = 0.30
@@ -921,3 +932,158 @@ func test_v11_1() -> void:
 	game.data.coins += 1000
 	expect(game.menu.upgrade("hot_coffee") and game.menu.sale_price("hot_coffee") == preview_price and preview_price == roundi(48.0 * 1.56 * 1.20),
 		"the Menu card's next-price preview equals the real post-upgrade price, recipe bonus included")
+
+const SHIFT_QA := "user://rush_mart_shift_qa.json"
+
+func load_shift(save: RefCounted) -> void:
+	if is_instance_valid(game):
+		game.sfx.set_enabled(false)
+		root.remove_child(game)
+		game.queue_free()
+	game = Main.instantiate()
+	game.data = save
+	game.theme_pack.prefs_path = PREFS_QA
+	game.tutorial_mode = game.TutorialMode.TEST_GUIDED
+	root.add_child(game)
+	await process_frame
+
+func wait_checkout() -> bool:
+	var arrived := await wait_for(func(): return game.tutorial.ready())
+	expect(arrived and shoppers() == 1, "exactly one guided customer reaches checkout")
+	return arrived
+
+func test_guided_ftue() -> bool:
+	var initial_failures := failures
+	Engine.time_scale = 12.0
+	root.size = Vector2i(450, 800)
+	await load_shift(Save.new(false, SHIFT_QA))
+	await create_timer(3.0).timeout
+	expect(shoppers() == 0 and game.events.delivery_cooldown == 18 and game.spawn_wait == 0.35, "Prologue freezes simulation")
+	press(game.hud.dialogue_card, "Skip")
+	expect(shoppers() == 1 and game.shopper.station == 0 and game.shopper.menu_item_id == "cup_ramen", "one ramen shopper after Prologue")
+	for key in ["dock", "room_sign", "left_rail", "right_rail", "ticket_panel", "rate_tag", "story_button", "quest"]:
+		expect(not game.hud.get(key).visible, "opening hides " + key)
+	for door in game.rooms[1].doors: expect(not door.tag.visible, "opening hides doors")
+	click_world(Vector2(160, 1540))
+	mouse(Vector2(600, 930), true, MOUSE_BUTTON_WHEEL_UP)
+	expect(game.current_room == 1 and game.zoom_target == 1 and shoppers() == 1, "wrong tap and zoom stay gated")
+	if not await wait_checkout(): return false
+	await process_frame
+	await capture("ftue-step1")
+	expect(hit_art(1, "checkout"), "physical register has a hit area")
+	expect(game.hud.quest.is_visible_in_tree() and "1/3" in game.hud.quest_text.text and game.data.ftue_tip_pending, "register reveals memo and pending tip")
+	await create_timer(29.5).timeout
+	expect(shoppers() == 0 and game.tip_coins.size() == 1 and game.events.delivery_cooldown == 18, "tutorial tip never expires and spawns stay paused")
+	var balance: int = game.data.coins
+	game.data.persist = true
+	game.data.save()
+	await load_shift(Save.new(true, SHIFT_QA))
+	game.tutorial.reconcile_progress()
+	expect(game.tip_coins.size() == 1 and game.data.coins == balance and game.data.ftue_step == "collect_tip", "checkpoint restores one tip without paying twice")
+	var tip: Vector2 = root.get_canvas_transform() * Vector2(590, 1370)
+	touch(0, tip, true)
+	touch(0, tip, false)
+	click(tip)
+	expect(game.data.coins == balance + 25 and not game.data.ftue_tip_pending and game.tip_coins.is_empty(), "touch collects exactly 25 once")
+	for i in 2:
+		if not await wait_checkout(): return false
+		click_world(game.line[0].bubble.get_global_rect().get_center())
+	expect(game.data.customers_served == 3 and shoppers() == 0 and game.hud.quest_badge.text == "CLAIM +100 C", "third sale opens claim")
+	claim_story()
+	await create_timer(3.0).timeout
+	await capture("ftue-decor")
+	expect(game.data.story_step == 1 and game.hud.dock_buttons.filter(func(b): return b.visible).size() == 1, "only Decor revealed")
+	click(game.hud.dock_buttons[0].get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	expect(game.hud.page == 0 and game.hud.list.get_child_count() == 1 and game.hud.chiller_buy.text == "145 C", "only Chiller card")
+	if not is_instance_valid(game.hud.chiller_buy): return false
+	balance = game.data.coins
+	click(game.hud.chiller_buy.get_global_rect().get_center())
+	expect(game.data.coins == balance - 145 and game.data.decor[0] and game.hud.page == -1, "buy and install Chiller")
+	await create_timer(2.4).timeout
+	claim_story()
+	for door in game.rooms[1].doors: expect(door.tag.visible == (door.to == 0), "only Street door revealed")
+	connected_door(1, "automatic_entrance", 0)
+	await create_timer(0.6).timeout
+	balance = game.data.coins
+	hit_art(0, "sleeping_tabby")
+	expect(game.data.mochi_petted and game.fever == 0 and game.data.coins == balance + 25, "intro pet pays without Fever")
+	claim_story()
+	expect(game.data.story_step == 3 and game.hud.dialogue_lines == game.story.SCENES[1], "chapter two dialogue")
+	press(game.hud.dialogue_card, "Skip")
+	await create_timer(0.8).timeout
+	expect(game.current_room == 1 and game.hud.room_sign.visible and game.shopper != null and game.shopper.station == 2 and game.shopper.menu_item_id == "iced_drink", "first soda customer")
+	if not await wait_checkout(): return false
+	click_world(game.line[0].bubble.get_global_rect().get_center())
+	expect(game.data.ftue_completed and game.data.ftue_step == "free_play", "serving soda ends the guide")
+	game.open_crate()
+	game.open_crate()
+	expect(game.data.board.slice(0, 2) == ["bun", "bun"], "first two crates match")
+	game.pick_ingredient(0)
+	game.pick_ingredient(1)
+	expect("Cheese Siopao" in game.data.recipes, "first merge discovers Cheese Siopao")
+	# Run the intro scheduler in isolation to verify spacing and eligibility.
+	game.set_process(false)
+	var t: RefCounted = game.tutorial
+	t.tick(2.5)
+	expect(t.introducing == "promo" and game.hud.promo_rail_btn.visible and not game.hud.dock_buttons[1].visible, "one introduction at a time")
+	t.tick(4.1)
+	t.tick(3.0)
+	expect(t.introducing == "staff" and game.hud.dock_buttons[1].visible and not game.hud.rate_tag.visible, "Staff before idle earnings")
+	game.buy_staff(0)
+	t.tick(4.1)
+	t.tick(3.0)
+	expect(t.introducing == "idle" and game.hud.rate_tag.visible, "cashier unlocks idle income")
+	game.data.independent_sales = 9
+	t.on_game_event("sale", {"manual": true, "regular": true})
+	t.request_intro("delivery")
+	t.tick(4.1)
+	t.tick(3.0)
+	game.events.tick(2.0)
+	expect(t.introducing == "delivery" and game.events.delivery_active and game.events.delivery_timer == 30, "delivery intro pauses countdown")
+	t.tick(4.1)
+	game.events.tick(1.0)
+	expect(game.events.delivery_timer == 29, "delivery resumes")
+	game.data.stock[0] = 2
+	game.update_stock()
+	t.tick(0.1)
+	expect(game.data.low_stock_tipped and "Running low!" in t.message, "one-time refill hint")
+	game.restock(0)
+	expect(game.data.stock[0] == game.capacity(), "refill restores stock")
+	balance = game.data.coins
+	game.hud.open_critic_modal()
+	expect(game.hud.sub_card.get_children().any(func(n): return n is Label and "STORE RATING UP" in n.text), "star ceremony")
+	var paid: int = game.data.coins
+	press(game.hud.sub_card, "Read the review")
+	expect(paid > balance and paid == game.data.coins, "returning to review never repays")
+	press(game.hud.sub_card, "Awesome!")
+	game.set_process(true)
+	expect(game.reset_save(), "reset guided save")
+	game.hud.finish_dialogue()
+	await process_frame
+	click(game.hud.tutorial_overlay.skip.get_global_rect().get_center())
+	expect(game.data.ftue_skipped and game.data.ftue_completed and game.hud.ticket_panel.visible, "skip from arrival restores unrestricted play")
+	game.reset_save()
+	game.hud.finish_dialogue()
+	await process_frame
+	click(game.hud.mute.get_global_rect().get_center())
+	press(game.hud.pane, "Reset Save (Dev)")
+	press(game.hud.sub_card, "Restart from Day 1")
+	await create_timer(2.0).timeout
+	expect(game.data.ftue_step == "prologue" and shoppers() == 0 and game.hud.is_overlay_open(), "Settings reset during arrival invalidates old callbacks")
+	game.data.erase()
+	var legacy := Save.new(false)
+	legacy.restore({"story_pending": -1, "customers_served": 18})
+	await load_shift(legacy)
+	expect(game.data.ftue_completed and game.hud.story_button.visible and game.hud.ticket_panel.visible and game.hud.dock_buttons.all(func(b): return b.visible), "legacy save grandfathered")
+	game.hud.open_page(4)
+	await process_frame
+	game.hud.scroll.scroll_vertical = 9999
+	await process_frame
+	press(game.hud.list.get_child(-1), "How to Play / Replay Guide")
+	expect(is_instance_valid(game.hud.dialogue_card) and game.data.customers_served == 18, "walkthrough preserves the shop")
+	game.hud.finish_dialogue()
+	Engine.time_scale = 1.0
+	print("Guided first shift: ", "PASS" if initial_failures == failures else "FAIL")
+	return initial_failures == failures

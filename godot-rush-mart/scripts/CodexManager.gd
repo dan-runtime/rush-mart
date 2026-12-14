@@ -146,6 +146,8 @@ func record_visit(regular_id: String, fav_served := false) -> Dictionary:
 	if next >= MEMENTO_VISITS and not has_memento(regular_id):
 		game.data.codex_mementos.append(regular_id)
 		new_memento = true
+	var result := {"new_discovery": new_discovery, "new_memento": new_memento, "regular": reg}
+	if game.tutorial.is_active(): return result
 	if new_discovery:
 		var desc := "You remembered my 2★ coffee! I'll be back every shift." if regular_id == "night_nurse" else "%s · Loves %s" % [reg.bio, game.menu.item_by_id(reg.fav).name]
 		game.hud.toast("NEW REGULAR: %s!" % reg.name, desc, true)
@@ -154,4 +156,4 @@ func record_visit(regular_id: String, fav_served := false) -> Dictionary:
 		game.hud.toast("MEMENTO UNLOCKED!", gift_msg, true)
 	elif fav_served and regular_id == "night_nurse":
 		game.hud.toast("Night-Shift Nurse", "Best 2★ Midnight Brew in town! (+20% Favorite Tip)")
-	return {"new_discovery": new_discovery, "new_memento": new_memento, "regular": reg}
+	return result

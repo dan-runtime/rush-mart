@@ -13,6 +13,14 @@ const TABS := [
 	["Store Space Lease", 10000, 31, "Set aside the space costs on Dec 26."]
 ]
 
+var ftue_version := 1
+var ftue_step := "prologue"
+var ftue_completed := false
+var ftue_skipped := false
+var ftue_tip_pending := false
+var ftue_features_seen: Array = []
+var independent_sales := 0
+var low_stock_tipped := false
 var coins := 150
 var customers_served := 0
 var decor := [false, false, false, false, false, false, false, false, false, false, false, false, false]
@@ -122,6 +130,17 @@ func erase() -> Error:
 	return OK
 
 func restore(data: Dictionary) -> void:
+	var legacy := not data.has("ftue_version") and not data.has("ftue_step")
+	ftue_version = 1
+	ftue_skipped = bool(data.get("ftue_skipped", false))
+	ftue_completed = legacy or ftue_skipped or bool(data.get("ftue_completed", false))
+	ftue_step = "free_play" if ftue_completed else str(data.get("ftue_step", "prologue"))
+	ftue_tip_pending = not ftue_completed and bool(data.get("ftue_tip_pending", false))
+	ftue_features_seen = ["all"] if legacy or ftue_skipped else []
+	if not legacy and not ftue_skipped and data.get("ftue_features_seen") is Array:
+		ftue_features_seen = data.ftue_features_seen.duplicate()
+	independent_sales = maxi(0, int(data.get("independent_sales", 0)))
+	low_stock_tipped = bool(data.get("low_stock_tipped", false))
 	coins = maxi(0, int(data.get("coins", coins)))
 	customers_served = maxi(0, int(data.get("customers_served", 0)))
 	story_step = clampi(int(data.get("story_step", 0)), 0, 10)
@@ -214,7 +233,11 @@ func save() -> void:
 	if file == null:
 		push_warning("Store save is unavailable.")
 		return
-	file.store_string(JSON.stringify({"coins": coins, "customers_served": customers_served,
+	file.store_string(JSON.stringify({
+		"ftue_version": ftue_version, "ftue_step": ftue_step, "ftue_completed": ftue_completed,
+		"ftue_skipped": ftue_skipped, "ftue_tip_pending": ftue_tip_pending,
+		"ftue_features_seen": ftue_features_seen, "independent_sales": independent_sales,
+		"low_stock_tipped": low_stock_tipped, "coins": coins, "customers_served": customers_served,
 		"decor": decor, "staff": staff, "stock": stock, "sound_enabled": sound_enabled,
 		"expenses": expenses, "board": board, "bag": bag, "parts": parts, "recipes": recipes,
 		"crates": crates, "cafe_rating": cafe_rating, "crate_ready": crate_ready,

@@ -80,6 +80,20 @@ func claim_daily() -> Dictionary:
 	return {"day": game.data.daily_streak, "coins": bonus_coins, "tickets": bonus_tickets}
 
 func tick(delta: float) -> void:
+	if not game.tutorial.allows_live_events(): return
+	if game.tutorial.feature_visible("delivery") and game.tutorial.introducing != "delivery":
+		tick_delivery(delta)
+	if not mochi_fever_ready and game.fever <= 0.0 and game.tutorial.feature_visible("fever"):
+		mochi_fever_cooldown -= delta
+		if mochi_fever_cooldown <= 0.0:
+			mochi_fever_ready = true
+			game.rooms[0].refresh_mochi_visuals()
+	if not critic_ready and game.tutorial.feature_visible("critic"):
+		critic_cooldown -= delta
+		if critic_cooldown <= 0.0 and (game.data.decor.count(true) >= 1 or game.menu.total_stars() > game.menu.ITEMS.size()):
+			critic_ready = true
+
+func tick_delivery(delta: float) -> void:
 	if delivery_active:
 		delivery_timer = maxf(0.0, delivery_timer - delta)
 		if delivery_timer <= 0.0:
@@ -92,18 +106,6 @@ func tick(delta: float) -> void:
 		delivery_cooldown -= delta
 		if delivery_cooldown <= 0.0:
 			spawn_delivery()
-
-	if not mochi_fever_ready and game.fever <= 0.0:
-		mochi_fever_cooldown -= delta
-		if mochi_fever_cooldown <= 0.0:
-			mochi_fever_ready = true
-			if game.rooms.size() > 0:
-				game.rooms[0].refresh_mochi_visuals()
-
-	if not critic_ready:
-		critic_cooldown -= delta
-		if critic_cooldown <= 0.0 and (game.data.decor.count(true) >= 1 or game.menu.total_stars() > game.menu.ITEMS.size()):
-			critic_ready = true
 
 func spawn_delivery() -> void:
 	delivery_active = true
@@ -163,6 +165,7 @@ func evaluate_critic_review() -> Dictionary:
 	var menu_score := float(game.menu.total_stars() - game.menu.ITEMS.size()) / float(game.menu.ITEMS.size() * (game.menu.MAX_STARS - 1)) * 2.0
 	var service_score := minf(1.0, float(game.data.staff[0] + game.data.staff[1] + game.data.staff[2] + game.data.staff[3]) / 6.0)
 	var computed := clampf(snappedf(1.0 + decor_score + menu_score + service_score, 0.1), 1.0, 5.0)
+	var previous: float = game.data.store_stars
 	var improved: bool = computed > float(game.data.store_stars)
 	game.data.store_stars = maxf(game.data.store_stars, computed)
 	var reward := roundi(80.0 + game.data.store_stars * 45.0)
@@ -172,8 +175,8 @@ func evaluate_critic_review() -> Dictionary:
 	# Only count Critic as a discovered regular once the 3.0★ unlock requirement is met!
 	if game.data.store_stars >= 3.0:
 		game.codex.record_visit("food_critic")
-	game.commit("fever" if improved else "upgrade", true)
+	game.commit("rating" if improved else "upgrade", true)
 	var quote := "Cozy lighting and unforgettable midnight broth. A true neighborhood gem!" if game.data.store_stars >= 3.5 else (
 		"Charming progress! Upgrade more Menu stars and decor to earn my 4-star seal." if game.data.store_stars >= 2.0 else
 		"Warm atmosphere, modest menu. Keep upgrading your dishes and fixtures!")
-	return {"stars": game.data.store_stars, "improved": improved, "reward": reward, "quote": quote}
+	return {"previous": previous, "stars": game.data.store_stars, "improved": improved, "reward": reward, "quote": quote}

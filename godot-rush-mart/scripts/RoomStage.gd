@@ -130,7 +130,7 @@ func refresh_mochi_visuals() -> void:
 		cat.get_parent().add_child(mochi_outfit_layer)
 		mochi_outfit_layer.draw.connect(_draw_mochi_outfit)
 	mochi_outfit_layer.queue_redraw()
-	var fever_ready: bool = game.events != null and game.events.mochi_fever_ready
+	var fever_ready: bool = game.tutorial.feature_visible("fever") and game.events != null and game.events.mochi_fever_ready
 	if fever_ready:
 		if not is_instance_valid(mochi_fever_tag):
 			mochi_fever_tag = make_tag(hints, "FEVER READY!", cat.global_position + Vector2(0, -110), Vector2(220, 52), 23)
@@ -142,7 +142,7 @@ func refresh_mochi_visuals() -> void:
 func _draw_mochi_outfit() -> void:
 	if not is_instance_valid(mochi_outfit_layer): return
 	var outfit: String = game.data.equipped_outfit
-	var fever_ready: bool = game.events != null and game.events.mochi_fever_ready
+	var fever_ready: bool = game.tutorial.feature_visible("fever") and game.events != null and game.events.mochi_fever_ready
 	if fever_ready:
 		mochi_outfit_layer.draw_circle(Vector2(0, -45), 56, Color(1.0, 0.85, 0.25, 0.26))
 	match outfit:
@@ -234,12 +234,17 @@ func add_door(connection: Dictionary) -> void:
 
 func update_doors() -> void:
 	for door in doors:
+		door.tag.visible = game.tutorial.feature_visible(game.tutorial.ROOMS[door.to])
 		door.locked = not game.room_open(door.to)
 		door.label.text = game.ROOM_NAMES[door.to]
 		door.icon.queue_redraw()
 
 func hover(point: Vector2, elapsed: float, enabled: bool) -> void:
 	anim_time = elapsed
+	for shelf: Dictionary in shelves.values():
+		if shelf.badge.visible:
+			shelf.badge.pivot_offset = shelf.badge.size / 2
+			shelf.badge.scale = Vector2.ONE * (1.0 + sin(elapsed * 4) * 0.045)
 	for door in doors:
 		var hot: bool = enabled and (door.bounds.has_point(point) or door.tag.get_global_rect().has_point(point))
 		door.tag.modulate.a = 1.0 if hot else 0.85
@@ -285,6 +290,11 @@ func _draw_atmosphere() -> void:
 	# 3. Warm lamp halos, lantern glows, and sunset window shafts
 	var lamp_col: Color = theme_pack.lamp_color()
 	var glow_strength := clampf(night_amt * 0.95 + sunset_amt * 0.45 + (0.45 if theme_tint.a > 0.12 else 0.0), 0.0, 1.0)
+	if props.has("hot_food"):
+		for i in 4:
+			var phase_steam := fmod(anim_time * 0.55 + i * 0.25, 1.0)
+			var at := anchor("hot_food") + Vector2(i * 36 - 54 + sin(phase_steam * TAU) * 9, -112 - 90 * phase_steam)
+			atmosphere.draw_circle(at, 11 + phase_steam * 10, Color(1, 0.97, 0.87, sin(phase_steam * PI) * 0.64))
 	if room_id == Themes.IDS[1] and glow_strength > 0.05:
 		for lamp_pos: Vector2 in [Vector2(210, 415), Vector2(870, 415)]:
 			for r_idx in 4:
@@ -338,7 +348,28 @@ func _draw_atmosphere() -> void:
 				var sa := sin(prog * PI) * 0.42
 				atmosphere.draw_circle(Vector2(sx, sy), 9.0 + prog * 8.0, Color(1.0, 0.98, 0.94, sa))
 
-func celebrate_checkout(at: Vector2, is_fav := false) -> void:
+func install_chiller() -> void:
+	var chiller: Sprite2D = props.chiller
+	var fit: Vector2 = chiller.get_meta("fit")
+	var generation: int = game.session_generation
+	var at := anchor("chiller")
+	chiller.scale = fit * 0.8
+	chiller.position.y = -60
+	chiller.modulate.a = 0.32
+	var tw := chiller.create_tween()
+	tw.tween_interval(0.32)
+	tw.tween_property(chiller, "position:y", 0, 0.30).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(chiller, "modulate:a", 1, 0.3)
+	tw.parallel().tween_property(chiller, "scale", fit * 1.08, 0.3)
+	tw.tween_callback(func():
+		if generation != game.session_generation: return
+		spawn_sparkles(at - Vector2(0, 82), 12)
+		popup(at + Vector2(0, 75), "Citrus Fizz Soda unlocked!")
+	)
+	tw.tween_property(chiller, "scale", fit, 0.26).set_trans(Tween.TRANS_BOUNCE)
+	tw.parallel().tween_property(chiller, "self_modulate", Color.WHITE, 0.75).from(Color(1.45, 1.58, 1.65))
+
+func celebrate_checkout(at: Vector2, is_fav := false, order: Texture2D = null) -> void:
 	for staff_key: String in ["manager", "helper"]:
 		if props.has(staff_key):
 			var sp: Sprite2D = props[staff_key]
@@ -347,6 +378,20 @@ func celebrate_checkout(at: Vector2, is_fav := false) -> void:
 			tw.tween_property(sp, "position:y", 0.0, 0.18).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 	if props.has("checkout"):
 		bounce(props.checkout)
+		var counter := anchor("checkout") - Vector2(0, 119)
+		var flash := ColorRect.new()
+		flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		flash.color = Color("#94ffcb")
+		Style.place(effects, flash, Rect2(counter - Vector2(70, 0), Vector2(140, 9)))
+		var tw := flash.create_tween()
+		tw.tween_property(flash, "position:y", counter.y + 52, 0.19)
+		tw.parallel().tween_property(flash, "modulate:a", 0, 0.21)
+		tw.tween_callback(flash.queue_free)
+		var item := Style.icon(effects, order, Rect2(counter - Vector2(40, 72), Vector2(80, 80)))
+		var pack := item.create_tween()
+		pack.tween_property(item, "position", at - Vector2(62, 82), 0.28)
+		pack.parallel().tween_property(item, "scale", Vector2.ZERO, 0.33)
+		pack.tween_callback(item.queue_free)
 	spawn_sparkles(at + Vector2(0, -120), 6, theme_pack.color("accent_gold"))
 	if is_fav:
 		spawn_hearts(at + Vector2(0, -150), 3)
@@ -400,6 +445,8 @@ func doorway(id: String) -> Rect2:
 func update_stock(stock: Array, capacity: int) -> void:
 	for index: int in shelves:
 		var badge: Panel = shelves[index].badge
+		var sprite: Sprite2D = shelves[index].sprite
+		sprite.self_modulate = Color.WHITE if stock[index] >= 4 else (Color(0.78, 0.74, 0.69) if stock[index] >= 2 else Color(0.56, 0.50, 0.46, 0.80))
 		badge.visible = stock[index] <= 2
 		badge.get_child(0).text = "Refill  %d/%d" % [stock[index], capacity]
 
@@ -408,9 +455,16 @@ func hit(world_point: Vector2) -> bool:
 		game.pet_cat()
 		return true
 	for door in doors:
+		if not door.tag.visible: continue
+		if game.tutorial.is_active() and game.data.ftue_step != "serve_drink" and not (door.to == 0 and game.tutorial.allows_action("street")): continue
 		if door.bounds.has_point(world_point) or door.tag.get_global_rect().has_point(world_point):
 			game.visit(door.to)
 			return true
+	if game.tutorial.is_active():
+		if game.tutorial.allows_action("pet") and props.has("sleeping_tabby") and opaque(props.sleeping_tabby, world_point):
+			game.pet_cat()
+			return true
+		return false
 	for index: int in shelves:
 		var shelf: Dictionary = shelves[index]
 		if shelf.badge.visible and (shelf.badge.get_global_rect().has_point(world_point) or opaque(shelf.sprite, world_point)):
@@ -443,7 +497,9 @@ func bounce(sprite: Sprite2D, from_small := false) -> void:
 
 func popup(at: Vector2, caption: String, tint := Color.TRANSPARENT) -> void:
 	var anchor_point := Vector2(clampf(at.x, 194.0, canvas.x - 194.0), at.y)
-	var tag := make_tag(effects, caption, anchor_point, Vector2(375, 57), 27)
+	var width := maxf(375, ThemeDB.fallback_font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 27).x + 50)
+	anchor_point.x = clampf(anchor_point.x, width / 2 + 6, canvas.x - width / 2 - 6)
+	var tag := make_tag(effects, caption, anchor_point, Vector2(width, 57), 27)
 	if tint.a > 0: tag.get_child(0).add_theme_color_override("font_color", tint)
 	var tween := tag.create_tween().set_parallel()
 	tween.tween_property(tag, "position:y", tag.position.y - 57, 1.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)

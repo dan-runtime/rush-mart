@@ -600,7 +600,7 @@ func uid_lines(ics: String) -> Array[String]:
 ## v11.1 hardening regressions. Starts from the fresh Day-1 game left by test_reset().
 func test_v11_1() -> void:
 	if is_instance_valid(game.hud.dialogue_card): press(game.hud.dialogue_card, "Skip")
-	expect(str(ProjectSettings.get_setting("application/config/version")) == "11.1.0", "project version is 11.1.0")
+	expect(str(ProjectSettings.get_setting("application/config/version")) == "11.2.0", "project version is 11.2.0")
 	expect(game.sfx.channels.size() == 3 and game.sfx.SFX_CHANNELS == 3, "sound cues use a pool of three channels")
 
 	# 1. Queue capacity: extra spawns and promos never create a 4th shopper.

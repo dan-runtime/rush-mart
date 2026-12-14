@@ -5,6 +5,10 @@ const Art := preload("res://scripts/MartArt.gd")
 const V2 := "res://assets_v2/"
 const HEADERS := ["Decor & facilities", "The shift crew", "Product R&D", "Manager’s Clipboard", "Settings & Themes", "Store Collection Book", "In-Store Gachapon"]
 const KICKERS := ["01   /   MAKE ROOM TO GROW", "02   /   THE PEOPLE ON SHIFT", "03   /   TEST KITCHEN", "04   /   PRIVATE STORE TABS", "PREFERENCES   /   LOOK & SOUND", "05   /   CODEX · MENU · CHARMS", "06   /   ZERO-AD CAPSULE MACHINE"]
+## Frame timber per theme. Every other HUD material is derived from the theme palette.
+const TIMBER := {"cozy_mart_topdown": "#C98E5E", "sunset_neighborhood": "#D4794B", "cyberpunk_night_shift": "#6F60CC"}
+const CHARM_SIZE := Vector2(116, 122)
+const CHARM_STEP := 122.0
 
 var game: Node
 var top: Control
@@ -14,12 +18,21 @@ var left_rail: Control
 var room_buttons: Array[Button] = []
 var lock_icons: Array[Control] = []
 var room_pill_label: Label
+var sign_crest: Control
+var sign_time := "Day"
 var income_rate_label: Label
+var rate_tag: Control
+var rate_night := false
 var star_ribbon_label: Label
 var portrait_ring: Control
 var rank: Label
 var story_button: Button
 var wallet_panel: Panel
+var coin_icon: TextureRect
+var coin_burst: Control
+var coin_fx: Tween
+var burst := 1.0
+var display_coins := -1.0
 var ticket_panel: Button
 var rush_rail_btn: Button
 var rush_rail_ring: Control
@@ -27,13 +40,17 @@ var rush_rail_lbl: Label
 var rush_rail_dot: Panel
 var promo_rail_btn: Button
 var promo_rail_lbl: Label
-var quest_check_badge: Panel
+var quest_check_badge: Control
+var quest_skin: Control
+var quest_stamp: Control
+var stamp_pulse: Tween
 var gacha_rail_btn: Button
 var gacha_rail_dot: Panel
 var gacha_rail_dot_lbl: Label
 var daily_rail_btn: Button
 var event_rail_btn: Button
 var event_rail_lbl: Label
+var event_rail_skin: Control
 var dock_dots: Array[Panel] = []
 var last_coins := -1
 var last_tickets := -1
@@ -65,7 +82,22 @@ var coral: Color
 var tile: Color
 var deep: Color
 var muted: Color
+# Sculpted HUD materials.
+var wood: Color
+var wood_hi: Color
+var wood_lo: Color
+var bark: Color
+var cocoa: Color
+var cream: Color
+var brass: Color
+var coin_ink: Color
+var a_mint: Color
+var a_gold: Color
+var a_coral: Color
+var page_tints: Array[Color] = []
 var interactions: Array[Button] = []
+## HUD surfaces that are not buttons but still sit between a finger and the store.
+var shields: Array[Control] = []
 var money: Label
 var ticket_label: Label
 var event_pill: Button
@@ -95,29 +127,42 @@ var checks: Array[Dictionary] = []
 func box(fill: Color, radius := 24, border := Color.TRANSPARENT) -> StyleBoxFlat:
 	return S.box(fill, radius, edge if border.a == 0 else border)
 
+## Inner card: soft timber edge with a small lip so it sits on the parchment.
 func panel(parent: Node, rect: Rect2, fill: Color, radius := 24) -> Panel:
 	var card := S.panel(parent, rect, fill, radius)
-	var style := box(fill, radius)
-	style.shadow_color = Color(ink, 0.15)
-	style.shadow_size = 8
-	style.shadow_offset = Vector2(0, 5)
+	var tall := rect.size.y >= 64.0
+	var style := S.flat(fill, radius, fill.lerp(wood_lo, 0.42), 3 if tall else 2)
+	if tall:
+		style.border_width_bottom = 6
+		style.shadow_color = Color(bark, 0.13)
+		style.shadow_size = 6
+		style.shadow_offset = Vector2(0, 4)
 	card.add_theme_stylebox_override("panel", style)
 	return card
 
+## Enamel cushion button: gloss on top, a lip below, and it travels down when pressed.
 func button(parent: Node, text: String, rect: Rect2, fill: Color, action: Callable, font := 28) -> Button:
 	var result := S.button(parent, text, rect, fill, action, font)
+	var radius := minf(26.0, rect.size.y * 0.42)
 	for state in ["normal", "hover", "pressed", "disabled"]:
 		var shade := fill
-		if state == "hover": shade = fill.lightened(0.13)
-		if state == "pressed": shade = fill.darkened(0.09)
-		if state == "disabled": shade = surface.lerp(edge, 0.22)
-		result.add_theme_stylebox_override(state, box(shade, 25))
+		var press := 0.0
+		var gloss := 0.36
+		var shadow := 0.16
+		if state == "hover": shade = fill.lightened(0.10)
+		if state == "pressed":
+			shade = fill.darkened(0.06)
+			press = 4.0
+		if state == "disabled":
+			shade = surface.lerp(edge, 0.30)
+			gloss = 0.0
+			shadow = 0.0
+		result.add_theme_stylebox_override(state, S.cushion(shade, radius, shade.lerp(bark, 0.55), 6.0, gloss, press, shadow))
+	result.add_theme_font_override("font", S.font(0.6))
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		result.add_theme_color_override(state, ink)
 	result.add_theme_color_override("font_disabled_color", muted)
-	var focus := box(Color.TRANSPARENT, 25, ink)
-	focus.set_border_width_all(4)
-	result.add_theme_stylebox_override("focus", focus)
+	result.add_theme_stylebox_override("focus", S.flat(Color.TRANSPARENT, radius, ink, 4))
 	return result
 
 func setup(host: Node) -> void:
@@ -127,16 +172,67 @@ func setup(host: Node) -> void:
 	get_viewport().size_changed.connect(layout)
 	apply_theme()
 
-func cozy_box(fill: Color, radius := 24, border := Color.TRANSPARENT, lip := 6) -> StyleBoxFlat:
-	var warm_wood := Color("#8C6249")
-	var b := S.box(fill, radius, warm_wood if border.a == 0 else border)
-	b.border_width_left = 3
-	b.border_width_top = 3
-	b.border_width_right = 3
-	b.border_width_bottom = lip
-	b.shadow_color = Color(warm_wood, 0.22)
-	b.shadow_size = 12
-	b.shadow_offset = Vector2(0, 6)
+# --- Materials bound to the active theme -----------------------------------
+
+func oak_frame(face: Color, radius: float, rim_width := 9.0, lip := 7.0) -> StyleBox:
+	return S.frame(face, radius, wood, bark, rim_width, lip)
+
+func cocoa_trough(radius: float, tone := 0.0) -> StyleBox:
+	return S.trough(cocoa.lightened(tone) if tone > 0.0 else cocoa.darkened(-tone), radius, wood, bark)
+
+func pillow(fill: Color, radius: float, press := 0.0, lip := 6.0) -> StyleBox:
+	return S.cushion(fill, radius, fill.lerp(bark, 0.62), lip, 0.40, press)
+
+## Oak double-bevel card shared by every popup.
+func frame_card(parent: Node, rect: Rect2, radius := 42) -> Panel:
+	var card := S.panel(parent, rect, surface, radius)
+	card.add_theme_stylebox_override("panel", oak_frame(surface, radius, 10.0, 8.0))
+	return card
+
+## Tinted title header with a scalloped awning hem. It is a plain Control on
+## purpose: popups are inspected by their Panel and Button children.
+func header_band(card: Control, height: float, tint: Color, radius := 29.0, scallop := 13.0) -> Control:
+	var band := Control.new()
+	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	S.place(card, band, Rect2(13, 13, card.size.x - 26, height))
+	band.draw.connect(func() -> void:
+		var width := band.size.x
+		S.scallops(band, 0.0, width, height - 2.0, scallop, tint.darkened(0.08), tint.lightened(0.16))
+		var cap := S.flat(tint, radius)
+		cap.corner_radius_bottom_left = 0
+		cap.corner_radius_bottom_right = 0
+		band.draw_style_box(cap, Rect2(0, 0, width, height))
+		band.draw_style_box(S.gloss_band(0.30, radius - 5.0), Rect2(9, 7, width - 18, height * 0.40))
+		band.draw_line(Vector2(0, height - 1.5), Vector2(width, height - 1.5), tint.darkened(0.20), 3.0)
+	)
+	return band
+
+## Recessed light well, used behind portraits.
+func well(parent: Node, rect: Rect2, radius := 28) -> Panel:
+	var hollow := S.panel(parent, rect, tile, radius)
+	hollow.add_theme_stylebox_override("panel", S.trough(surface.lerp(edge, 0.55), radius, wood, bark, 5.0, 4.0, 0.14))
+	return hollow
+
+## Click-through canvas the size of its host, painted before the host's later children.
+func skin_of(host: Control, painter: Callable) -> Control:
+	var canvas := Control.new()
+	canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	S.place(host, canvas, Rect2(Vector2.ZERO, host.size))
+	canvas.draw.connect(painter.bind(canvas))
+	return canvas
+
+## Invisible hit area. Its look comes from a skin child, so the whole charm
+## squashes as one piece when pressed.
+func bare_button(parent: Node, rect: Rect2, action: Callable, hint := "") -> Button:
+	var b := Button.new()
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		b.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	b.add_theme_stylebox_override("focus", S.flat(Color.TRANSPARENT, 34.0, ink, 4))
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.tooltip_text = hint
+	if action.is_valid(): b.pressed.connect(action)
+	S.place(parent, b, rect)
+	attach_squash(b)
 	return b
 
 func attach_squash(btn: Button) -> void:
@@ -153,22 +249,42 @@ func attach_squash(btn: Button) -> void:
 	btn.button_up.connect(release)
 	btn.mouse_exited.connect(release)
 
-func make_dot(parent: Node, pos: Vector2, text := "", fill := Color("#FF5A73")) -> Panel:
+## Dock sprites hop above the tray rim while their tab is held.
+func attach_lift(btn: Button, sprite: Control) -> void:
+	var rest := sprite.position.y
+	sprite.pivot_offset = Vector2(sprite.size.x * 0.5, sprite.size.y)
+	btn.button_down.connect(func():
+		var tw := sprite.create_tween().set_parallel(true)
+		tw.tween_property(sprite, "position:y", rest - 18.0, 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(sprite, "scale", Vector2(1.14, 1.14), 0.10)
+	)
+	var settle := func():
+		var tw := sprite.create_tween().set_parallel(true)
+		tw.tween_property(sprite, "position:y", rest, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(sprite, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	btn.button_up.connect(settle)
+	btn.mouse_exited.connect(settle)
+
+## Glossy notification pip with a white rim.
+func make_dot(parent: Node, pos: Vector2, text := "", fill := Color.TRANSPARENT) -> Panel:
+	var tone := a_coral if fill.a == 0.0 else fill
 	var dot := Panel.new()
 	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dot.position = pos
-	var w := 42 if text != "" else 30
+	var w := 44.0 if text != "" else 32.0
 	dot.size = Vector2(w, w)
-	var st := StyleBoxFlat.new()
-	st.bg_color = fill
-	st.set_corner_radius_all(w / 2)
-	st.set_border_width_all(3)
-	st.border_color = surface
-	dot.add_theme_stylebox_override("panel", st)
+	var rim := S.flat(Color.WHITE, w)
+	rim.shadow_color = Color(bark, 0.30)
+	rim.shadow_size = 4
+	rim.shadow_offset = Vector2(0, 3)
+	var look := S.Layered.new()
+	look.add(rim).add(S.flat(tone, w), 3.5, 3.5, 3.5, 3.5).add(S.gloss_band(0.40, w), 8.0, 6.0, 8.0, 0.0, 0.5)
+	dot.add_theme_stylebox_override("panel", look)
 	parent.add_child(dot)
 	if text != "":
-		var l := S.label(dot, text, Rect2(0, -2, w, w), 24, Color.WHITE)
+		var l := S.label(dot, text, Rect2(0, -1, w, w), 23, Color.WHITE)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		S.outlined(l, 23, Color.WHITE, tone.darkened(0.42), 4, 0.7, 0.0)
 	return dot
 
 func apply_theme() -> void:
@@ -183,374 +299,691 @@ func apply_theme() -> void:
 	lock_icons.clear()
 	dock_dots.clear()
 	interactions.clear()
+	shields.clear()
+	if stamp_pulse: stamp_pulse.kill()
+	if coin_fx: coin_fx.kill()
 	last_coins = -1
 	last_tickets = -1
+	display_coins = -1.0
 	surface = game.theme_pack.color("surface")
 	ink = game.theme_pack.color("ink")
 	edge = game.theme_pack.color("border")
-	mint = surface.lerp(game.theme_pack.color("accent_mint"), 0.24)
-	gold = surface.lerp(game.theme_pack.color("accent_gold"), 0.38)
-	coral = surface.lerp(game.theme_pack.color("accent_coral"), 0.24)
+	a_mint = game.theme_pack.color("accent_mint")
+	a_gold = game.theme_pack.color("accent_gold")
+	a_coral = game.theme_pack.color("accent_coral")
+	mint = surface.lerp(a_mint, 0.30)
+	gold = surface.lerp(a_gold, 0.42)
+	coral = surface.lerp(a_coral, 0.30)
 	tile = surface.lerp(edge, 0.25)
 	deep = surface.lerp(edge, 0.44)
 	muted = ink.lerp(edge, 0.23)
+	var timber: String = TIMBER.get(game.theme_pack.active_id, "")
+	wood = Color(timber) if timber != "" else ink.lerp(a_gold, 0.42)
+	wood_hi = wood.lightened(0.34)
+	wood_lo = wood.darkened(0.26)
+	bark = ink
+	cocoa = ink.darkened(0.22)
+	cream = surface.lerp(Color.WHITE, 0.55)
+	brass = a_gold.lerp(surface, 0.22)
+	coin_ink = a_gold.lerp(Color("#FFF6CC"), 0.72)
+	page_tints = [
+		a_coral.lerp(a_gold, 0.60).lerp(surface, 0.36),
+		a_mint.lerp(Color("#A9C79B"), 0.45).lerp(surface, 0.36),
+		Color("#6FBDF0").lerp(surface, 0.36),
+		wood.lerp(surface, 0.42),
+		Color("#A996F0").lerp(surface, 0.42),
+		a_gold.lerp(surface, 0.30),
+		a_coral.lerp(surface, 0.40)
+	]
 	var skin := Theme.new()
+	skin.default_font = S.font(0.35)
 	skin.set_color("font_color", "LineEdit", ink)
 	skin.set_color("font_placeholder_color", "LineEdit", muted)
 	skin.set_color("caret_color", "LineEdit", ink)
 	theme = skin
 
-	# --- TOP PERIMETER (Floating individual pills, NO solid bar!) ---
+	build_header()
+	build_left_rail()
+	build_right_rail()
+	build_dock()
+	layout()
+	update_live()
+	if was_theme_picker: open_page(4)
+
+# --- Top perimeter: sculpted storefront header, no wall bar -----------------
+
+func build_header() -> void:
 	top = Control.new()
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(top)
 
-	# 1. Mina Circular Portrait Medallion (Top-Left, 58pt) -> Story Journal & Rank
-	story_button = button(top, "", Rect2(12, 4, 144, 144), surface, story_journal)
-	for st_name in ["normal", "hover", "pressed"]:
-		var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
-		story_button.add_theme_stylebox_override(st_name, cozy_box(col, 72, Color.TRANSPARENT, 8))
-	attach_squash(story_button)
-	story_button.tooltip_text = "Story Journal & Store Rank"
-	S.icon(story_button, game.theme_pack.texture("characters/manager.png"), Rect2(18, 10, 108, 114))
-	portrait_ring = Control.new()
-	portrait_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	S.place(story_button, portrait_ring, Rect2(0, 0, 144, 144))
-	portrait_ring.draw.connect(func():
-		var progress := clampf(float(game.data.story_step) / 10.0, 0.08, 1.0)
-		portrait_ring.draw_arc(Vector2(72, 72), 66, -PI * 0.5, -PI * 0.5 + TAU * progress, 36, game.theme_pack.color("accent_mint"), 6.5, true)
-	)
-	var ribbon := Panel.new()
-	ribbon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ribbon.position = Vector2(6, 108)
-	ribbon.size = Vector2(132, 42)
-	ribbon.add_theme_stylebox_override("panel", cozy_box(gold.lerp(game.theme_pack.color("accent_gold"), 0.45), 20, Color.TRANSPARENT, 4))
-	story_button.add_child(ribbon)
-	star_ribbon_label = S.label(ribbon, "★ 1.0", Rect2(0, -1, 132, 40), 26, ink)
-	star_ribbon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# 1. Mina portrait medallion -> Story Journal & Rank.
+	story_button = bare_button(top, Rect2(0, -4, 156, 164), story_journal, "Story Journal & Store Rank")
+	portrait_ring = skin_of(story_button, paint_portrait)
+	star_ribbon_label = S.label(story_button, "1.0", Rect2(62, 117, 72, 40), 27, cream)
+	S.outlined(star_ribbon_label, 27, cream, bark, 7)
 	rank = star_ribbon_label
 
-	# 2. Floating Coins Capsule (Oversized Coin icon + Live Idle Rate Ticker beneath)
+	# 2. Coins: brass rate tag hanging under a recessed cocoa trough.
+	rate_tag = Control.new()
+	rate_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	S.place(top, rate_tag, Rect2(246, 78, 216, 50))
+	rate_tag.draw.connect(paint_rate_tag)
+	income_rate_label = S.label(rate_tag, "+2 C/min", Rect2(22, 9, 172, 36), 24, bark)
+	income_rate_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rate_night = false
+	style_rate_tag()
+
 	wallet_panel = Panel.new()
 	wallet_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	wallet_panel.position = Vector2(194, 14)
-	wallet_panel.size = Vector2(284, 80)
-	wallet_panel.add_theme_stylebox_override("panel", cozy_box(surface, 40, Color.TRANSPARENT, 7))
-	top.add_child(wallet_panel)
-	S.icon(wallet_panel, game.theme_pack.texture("ui/coin_icon.png"), Rect2(-26, -10, 96, 96))
-	money = S.label(wallet_panel, "", Rect2(70, -2, 198, 76), 40, ink)
+	wallet_panel.add_theme_stylebox_override("panel", cocoa_trough(41.0))
+	S.place(top, wallet_panel, Rect2(198, 8, 292, 82))
+	skin_of(wallet_panel, func(c: Control) -> void:
+		S.disc(c, Vector2(22, 48), 50.0, Color(bark, 0.28))
+	)
+	coin_icon = S.icon(wallet_panel, game.theme_pack.texture("ui/coin_icon.png"), Rect2(-36, -16, 114, 114))
+	coin_icon.pivot_offset = coin_icon.size * 0.5
+	money = S.label(wallet_panel, "", Rect2(78, 2, 192, 74), 44, coin_ink)
 	money.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	var rate_pill := Panel.new()
-	rate_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rate_pill.position = Vector2(226, 100)
-	rate_pill.size = Vector2(222, 42)
-	var rate_st := StyleBoxFlat.new()
-	rate_st.bg_color = Color(surface, 0.90)
-	rate_st.set_corner_radius_all(21)
-	rate_st.set_border_width_all(2)
-	rate_st.border_color = Color("#8C6249")
-	rate_pill.add_theme_stylebox_override("panel", rate_st)
-	top.add_child(rate_pill)
-	income_rate_label = S.label(rate_pill, "+2 C/min", Rect2(0, -1, 222, 40), 25, ink)
-	income_rate_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	S.outlined(money, 44, coin_ink, cocoa.darkened(0.45), 8, 0.8)
+	coin_burst = Control.new()
+	coin_burst.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	S.place(wallet_panel, coin_burst, Rect2(-58, -38, 158, 158))
+	coin_burst.draw.connect(paint_coin_burst)
+	burst = 1.0
 
-	# 3. Floating Golden Tickets Capsule (Oversized Ticket icon + green '+' shortcut)
-	ticket_panel = button(top, "", Rect2(520, 14, 248, 80), surface, open_page.bind(6))
-	for st_name in ["normal", "hover", "pressed"]:
-		var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
-		ticket_panel.add_theme_stylebox_override(st_name, cozy_box(col, 40, Color.TRANSPARENT, 7))
-	attach_squash(ticket_panel)
-	ticket_panel.tooltip_text = "Golden Tickets — Open Gachapon"
-	var t_icon := Control.new()
-	t_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	S.place(ticket_panel, t_icon, Rect2(-24, -2, 84, 80))
-	t_icon.draw.connect(func():
-		var ticket_fill := gold.lerp(game.theme_pack.color("accent_gold"), 0.65)
-		t_icon.draw_style_box(cozy_box(ticket_fill, 14, Color.TRANSPARENT, 5), Rect2(4, 12, 76, 54))
-		t_icon.draw_circle(Vector2(6, 39), 8.0, Color("#8C6249"))
-		t_icon.draw_circle(Vector2(78, 39), 8.0, Color("#8C6249"))
-		t_icon.draw_circle(Vector2(42, 39), 7.5, surface)
-	)
-	ticket_label = S.label(ticket_panel, "", Rect2(64, -2, 114, 76), 38, ink)
+	# 3. Golden Tickets: trough, ticket stub medallion and an emerald + jewel.
+	ticket_panel = bare_button(top, Rect2(540, 8, 262, 82), open_page.bind(6), "Golden Tickets — Open Gachapon")
+	ticket_panel.add_theme_stylebox_override("normal", cocoa_trough(41.0))
+	ticket_panel.add_theme_stylebox_override("hover", cocoa_trough(41.0, 0.07))
+	ticket_panel.add_theme_stylebox_override("pressed", cocoa_trough(41.0, -0.12))
+	var stub := Control.new()
+	stub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	S.place(ticket_panel, stub, Rect2(-38, -14, 116, 110))
+	stub.draw.connect(paint_ticket.bind(stub))
+	ticket_label = S.label(ticket_panel, "", Rect2(74, 2, 112, 74), 42, cream)
 	ticket_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var plus_pill := Panel.new()
-	plus_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	plus_pill.position = Vector2(186, 13)
-	plus_pill.size = Vector2(48, 48)
-	plus_pill.add_theme_stylebox_override("panel", cozy_box(mint.lerp(game.theme_pack.color("accent_mint"), 0.55), 24, Color.TRANSPARENT, 4))
-	ticket_panel.add_child(plus_pill)
-	var plus_lbl := S.label(plus_pill, "+", Rect2(0, -4, 48, 48), 34, ink)
-	plus_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	S.outlined(ticket_label, 42, cream, cocoa.darkened(0.45), 8, 0.8)
+	var jewel := Control.new()
+	jewel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	S.place(ticket_panel, jewel, Rect2(191, 9, 60, 62))
+	jewel.draw.connect(paint_jewel.bind(jewel))
 
-	# 4. Top-Right Circular Settings Gear (50pt: Sound + Themes + Reset)
-	var gear_btn := button(top, "", Rect2(900, 8, 126, 126), surface, open_page.bind(4))
-	for st_name in ["normal", "hover", "pressed"]:
-		var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
-		gear_btn.add_theme_stylebox_override(st_name, cozy_box(col, 63, Color.TRANSPARENT, 8))
-	attach_squash(gear_btn)
-	gear_btn.tooltip_text = "Settings, Sound & Themes"
-	var gear_icon := Control.new()
-	gear_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	S.place(gear_btn, gear_icon, Rect2(0, 0, 126, 126))
-	gear_icon.draw.connect(func():
-		var c := Vector2(63, 60)
-		for k in 8:
-			var ang := TAU * float(k) / 8.0
-			var tip := c + Vector2(cos(ang), sin(ang)) * 31.0
-			gear_icon.draw_line(c, tip, ink, 11.0, true)
-		gear_icon.draw_circle(c, 23.0, ink)
-		gear_icon.draw_circle(c, 15.0, gold)
-		gear_icon.draw_circle(c, 8.0, ink)
-	)
+	# 4. Brass and enamel gear charm (Sound + Themes + Reset).
+	var gear_btn := bare_button(top, Rect2(924, -4, 116, 124), open_page.bind(4), "Settings, Sound & Themes")
+	skin_of(gear_btn, paint_gear)
 	mute = gear_btn
 	interactions.append(story_button)
 	interactions.append(gear_btn) # interactions[1] opens page 4 (Settings & Themes)!
 	interactions.append(ticket_panel)
 
-	# 5. Room Switcher Pill (< Main Mart >) right below Tickets (generous tap targets)
-	var room_bar := Panel.new()
-	room_bar.position = Vector2(490, 102)
-	room_bar.size = Vector2(316, 62)
-	var r_style := cozy_box(Color(surface, 0.92), 31, Color.TRANSPARENT, 5)
-	room_bar.add_theme_stylebox_override("panel", r_style)
-	top.add_child(room_bar)
-	var prev_btn := button(room_bar, "‹", Rect2(0, 0, 86, 60), Color.TRANSPARENT, func(): cycle_room(-1), 38)
-	var next_btn := button(room_bar, "›", Rect2(230, 0, 86, 60), Color.TRANSPARENT, func(): cycle_room(1), 38)
-	for rb in [prev_btn, next_btn]:
-		for st_name in ["normal", "hover", "pressed"]:
-			rb.add_theme_stylebox_override(st_name, StyleBoxEmpty.new())
-		interactions.append(rb)
-	room_pill_label = S.label(room_bar, "Main Mart", Rect2(68, -1, 180, 56), 28, ink)
+	# 5. Hanging wooden shop sign with a striped awning: the room switcher.
+	var shop_sign := Control.new()
+	shop_sign.mouse_filter = Control.MOUSE_FILTER_STOP
+	S.place(top, shop_sign, Rect2(477, 106, 388, 100))
+	shop_sign.draw.connect(paint_sign.bind(shop_sign))
+	shields.append(shop_sign)
+	var prev_btn := bare_button(shop_sign, Rect2(2, 22, 86, 78), func(): cycle_room(-1), "Previous room")
+	skin_of(prev_btn, paint_knob.bind(-1.0))
+	var next_btn := bare_button(shop_sign, Rect2(300, 22, 86, 78), func(): cycle_room(1), "Next room")
+	skin_of(next_btn, paint_knob.bind(1.0))
+	interactions.append(prev_btn)
+	interactions.append(next_btn)
+	room_pill_label = S.label(shop_sign, "Main Mart", Rect2(80, 38, 228, 50), 32, cream)
 	room_pill_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	S.outlined(room_pill_label, 32, cream, bark, 8)
 	room_buttons = [prev_btn, next_btn]
+	sign_crest = Control.new()
+	sign_crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	S.place(shop_sign, sign_crest, Rect2(170, -16, 48, 50))
+	sign_crest.draw.connect(paint_crest)
 
-	# 6. Sleek Golden Fever Progress Bar (only visible during Fever!)
-	var fever_back := Panel.new()
-	fever_back.position = Vector2(194, 152)
-	fever_back.size = Vector2(284, 50)
-	fever_back.add_theme_stylebox_override("panel", cozy_box(coral.lerp(game.theme_pack.color("accent_gold"), 0.55), 25, Color.TRANSPARENT, 5))
-	top.add_child(fever_back)
-	fever = S.label(fever_back, "", Rect2(0, -1, 284, 46), 26, ink)
+	# 6. Fever ribbon with a draining timer bar (only visible during Fever!).
+	var fever_back := Control.new()
+	fever_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	S.place(top, fever_back, Rect2(204, 136, 264, 56))
+	fever_back.draw.connect(func() -> void:
+		var hot := a_coral.lerp(a_gold, 0.42)
+		fever_back.draw_style_box(S.cushion(hot, 18.0, bark, 5.0, 0.34), Rect2(0, 0, 264, 54))
+		var left := clampf(game.fever / 20.0, 0.0, 1.0)
+		fever_back.draw_style_box(S.flat(Color(bark, 0.38), 4.0), Rect2(20, 38, 224, 7))
+		if left > 0.02: fever_back.draw_style_box(S.flat(cream, 4.0), Rect2(20, 38, 224.0 * left, 7))
+	)
+	fever = S.label(fever_back, "", Rect2(6, 1, 252, 38), 24, cream)
 	fever.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	S.outlined(fever, 24, cream, bark, 6, 0.75, 0.0)
 
-	# --- LEFT SIDE-RAIL (Zero-Ad Cozy 2x Rush Boost Meter, 50pt!) ---
+func paint_portrait(c: Control) -> void:
+	var mid := Vector2(78, 76)
+	S.disc(c, mid + Vector2(0, 9), 72.0, Color(bark, 0.20))
+	# Scalloped oak frame.
+	for k in 16:
+		S.disc(c, mid + Vector2.from_angle(TAU * float(k) / 16.0) * 61.0, 15.5, bark)
+	for k in 16:
+		var dir := Vector2.from_angle(TAU * float(k) / 16.0)
+		S.disc(c, mid + dir * 61.0, 12.5, wood_lo if dir.y > 0.45 else wood)
+	for k in 16:
+		var dir := Vector2.from_angle(TAU * float(k) / 16.0)
+		if dir.y < -0.2: S.disc(c, mid + dir * 65.0 + Vector2(-1.5, -1.5), 4.0, Color(wood_hi, 0.85))
+	# Glowing cream vignette behind Mina.
+	S.disc(c, mid, 48.0, surface.lerp(a_gold, 0.36))
+	S.disc(c, mid, 41.0, surface.lerp(a_gold, 0.16))
+	S.disc(c, mid + Vector2(0, -3), 31.0, cream)
+	var mina: Texture2D = game.theme_pack.texture("characters/manager.png")
+	if mina != null:
+		var bust := Rect2(0, 0, mina.get_width(), mina.get_width())
+		c.draw_texture_rect_region(mina, Rect2(mid.x - 45.0, mid.y - 41.0, 90, 90), bust)
+	S.crescent(c, mid, 42.0, 0.20)
+	# Bezel: oak ring, cocoa groove, live mint XP arc.
+	S.ring(c, mid, 57.0, wood, 20.0)
+	S.ring(c, mid, 63.5, wood_hi, 3.0, -PI * 0.92, -PI * 0.08)
+	S.ring(c, mid, 51.5, cocoa, 11.0)
+	var progress := clampf(float(game.data.story_step) / 10.0, 0.06, 1.0)
+	S.ring(c, mid, 51.5, a_mint, 7.0, -PI * 0.5, -PI * 0.5 + TAU * progress)
+	S.ring(c, mid, 53.0, a_mint.lightened(0.55), 2.0, -PI * 0.5, -PI * 0.5 + TAU * progress)
+	S.ring(c, mid, 45.5, bark, 2.5)
+	# Golden star ribbon tucked across the bottom rim.
+	var ribbon := a_gold.lerp(Color("#FFD76A"), 0.35)
+	for side: float in [-1.0, 1.0]:
+		var x := mid.x + side * 66.0
+		var tail := PackedVector2Array([
+			Vector2(x - side * 16.0, 126), Vector2(x + side * 10.0, 126), Vector2(x + side * 2.0, 143),
+			Vector2(x + side * 10.0, 160), Vector2(x - side * 16.0, 160)
+		])
+		S.shape(c, tail, ribbon.darkened(0.24), bark, 3.0)
+	c.draw_style_box(S.cushion(ribbon, 12.0, bark, 5.0, 0.42), Rect2(14, 115, 128, 42))
+	S.star(c, Vector2(46, 133), 13.0, cream, bark, 2.5)
+
+func paint_rate_tag() -> void:
+	var plate := Color("#4A4C94") if rate_night else brass
+	for x: float in [40.0, 176.0]:
+		rate_tag.draw_line(Vector2(x, 0), Vector2(x, 14), bark, 5.0, true)
+		rate_tag.draw_line(Vector2(x, 0), Vector2(x, 14), wood_hi, 2.0, true)
+	rate_tag.draw_style_box(S.cushion(plate, 13.0, bark, 4.0, 0.30, 0.0, 0.18), Rect2(0, 9, 216, 40))
+	for x: float in [14.0, 202.0]:
+		S.disc(rate_tag, Vector2(x, 27), 4.2, plate.darkened(0.42))
+		S.disc(rate_tag, Vector2(x - 1.0, 26), 1.8, plate.lightened(0.55))
+
+func style_rate_tag() -> void:
+	var type := S.inked(income_rate_label, 24, cream if rate_night else bark, 0.7)
+	if not rate_night:
+		# A light edge under dark type reads as engraving in brass.
+		type.shadow_color = Color(1, 1, 1, 0.42)
+		type.shadow_size = 0
+		type.shadow_offset = Vector2(0, 1.6)
+	rate_tag.queue_redraw()
+
+func paint_coin_burst() -> void:
+	if burst >= 1.0: return
+	var mid := coin_burst.size * 0.5
+	var fade := 1.0 - burst
+	S.ring(coin_burst, mid, 40.0 + burst * 30.0, Color(coin_ink, fade * 0.8), 5.0 * fade + 1.0)
+	for k in 6:
+		var dir := Vector2.from_angle(TAU * float(k) / 6.0 + 0.3)
+		S.sparkle(coin_burst, mid + dir * (44.0 + burst * 30.0), 13.0 * fade + 2.0, Color(1.0, 0.96, 0.72, fade))
+
+func ticket_points(half_w: float, half_h: float, corner: float, notch: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	var arcs := [
+		[Vector2(-half_w + corner, -half_h + corner), corner, PI, PI * 1.5],
+		[Vector2(half_w - corner, -half_h + corner), corner, PI * 1.5, TAU],
+		[Vector2(half_w, 0), notch, PI * 1.5, PI * 0.5],
+		[Vector2(half_w - corner, half_h - corner), corner, 0.0, PI * 0.5],
+		[Vector2(-half_w + corner, half_h - corner), corner, PI * 0.5, PI],
+		[Vector2(-half_w, 0), notch, PI * 0.5, -PI * 0.5]
+	]
+	for arc: Array in arcs:
+		var at: Vector2 = arc[0]
+		var reach: float = arc[1]
+		for i in 7:
+			var angle := lerpf(arc[2], arc[3], float(i) / 6.0)
+			pts.append(at + Vector2(cos(angle), sin(angle)) * reach)
+	return pts
+
+func paint_ticket(c: Control) -> void:
+	var paper := a_gold.lerp(Color("#FFD76A"), 0.40)
+	var body := ticket_points(45.0, 28.0, 8.0, 8.0)
+	c.draw_set_transform(Vector2(58, 61), deg_to_rad(-13.0), Vector2.ONE)
+	c.draw_colored_polygon(body, Color(bark, 0.26))
+	c.draw_set_transform(Vector2(58, 55), deg_to_rad(-13.0), Vector2.ONE)
+	S.shape(c, body, paper, bark, 3.0)
+	c.draw_line(Vector2(-34, -20), Vector2(34, -20), Color(1, 1, 1, 0.55), 3.5, true)
+	c.draw_line(Vector2(-34, 21), Vector2(34, 21), paper.darkened(0.22), 4.0, true)
+	c.draw_dashed_line(Vector2(-19, -21), Vector2(-19, 21), Color(bark, 0.60), 2.6, 5.0)
+	S.disc(c, Vector2(-31, 0), 3.6, Color(bark, 0.55))
+	S.star(c, Vector2(13, 0), 14.0, cream, bark, 2.6)
+	c.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+func paint_jewel(c: Control) -> void:
+	var mid := Vector2(30, 29)
+	var gem := a_mint.darkened(0.06)
+	S.disc(c, mid + Vector2(0, 4), 27.0, Color(bark, 0.32))
+	S.disc(c, mid, 28.0, bark)
+	S.disc(c, mid, 25.0, gem.darkened(0.30))
+	S.disc(c, mid + Vector2(0, -2.5), 23.5, gem)
+	S.crescent(c, mid + Vector2(0, -2.5), 19.5, 0.42)
+	for tone: Array in [[bark, 10.0], [Color.WHITE, 5.5]]:
+		S.stroke(c, PackedVector2Array([mid + Vector2(-10, -1), mid + Vector2(10, -1)]), tone[0], tone[1])
+		S.stroke(c, PackedVector2Array([mid + Vector2(0, -11), mid + Vector2(0, 9)]), tone[0], tone[1])
+
+func gear_points(at: Vector2, root: float, tip_reach: float, teeth := 8) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in teeth:
+		var a := TAU * float(i) / float(teeth) - PI * 0.5
+		for corner: Array in [[root, -0.27], [tip_reach, -0.16], [tip_reach, 0.16], [root, 0.27]]:
+			var angle: float = a + float(corner[1])
+			pts.append(at + Vector2(cos(angle), sin(angle)) * float(corner[0]))
+	return pts
+
+func paint_gear(c: Control) -> void:
+	var mid := Vector2(58, 57)
+	var up := mid - Vector2(0, 3)
+	var enamel := surface.lerp(a_gold, 0.14)
+	S.disc(c, mid + Vector2(0, 8), 54.0, Color(bark, 0.22))
+	S.disc(c, mid, 56.0, bark)
+	S.disc(c, mid, 53.0, brass.darkened(0.26))
+	S.disc(c, up, 51.5, brass)
+	S.ring(c, up, 46.5, brass.lightened(0.55), 4.0, -PI * 0.95, -PI * 0.52)
+	S.disc(c, up, 41.5, brass.lerp(bark, 0.72))
+	S.disc(c, up, 39.5, enamel)
+	S.ring(c, up, 36.0, enamel.darkened(0.10), 5.0, PI * 0.12, PI * 0.80)
+	S.shape(c, gear_points(up + Vector2(0, 3), 21.0, 30.0), brass.darkened(0.30), bark, 3.0)
+	S.shape(c, gear_points(up, 21.0, 30.0), brass, bark, 3.0)
+	S.ring(c, up, 16.0, brass.lightened(0.45), 3.0, -PI * 0.95, -PI * 0.45)
+	S.disc(c, up, 10.5, bark)
+	S.disc(c, up, 7.5, enamel)
+	S.crescent(c, up, 35.0, 0.34, -PI * 0.90, -PI * 0.32)
+	S.sparkle(c, up + Vector2(25, -25), 10.0, Color.WHITE, bark, 2.0)
+
+func paint_sign(c: Control) -> void:
+	var width := c.size.x
+	# Hanging links up to the ticket trough.
+	for x: float in [70.0, width - 70.0]:
+		c.draw_line(Vector2(x, -20), Vector2(x, 14), bark, 6.0, true)
+		c.draw_line(Vector2(x, -20), Vector2(x, 14), wood_hi, 2.4, true)
+	# Oak board with a lighter plank face.
+	c.draw_style_box(S.frame(wood.lerp(wood_hi, 0.45), 24.0, wood, bark, 6.0, 6.0), Rect2(0, 14, width, 86))
+	for y: float in [46.0, 70.0]:
+		c.draw_line(Vector2(92, y), Vector2(width - 92, y), Color(wood_lo, 0.20), 2.0, true)
+	# Striped awning valance.
+	var stripe_a := a_coral.lerp(surface, 0.10)
+	var stripe_b := cream
+	var from_x := 18.0
+	var to_x := width - 18.0
+	var count := 12
+	var step := (to_x - from_x) / float(count)
+	c.draw_style_box(S.flat(bark, 7.0), Rect2(from_x - 3.0, 4, to_x - from_x + 6.0, 22))
+	S.scallops(c, from_x, to_x, 24.0, step * 0.5, stripe_a, stripe_b, bark)
+	for i in count:
+		c.draw_rect(Rect2(from_x + step * float(i), 7, step + 0.5, 17), stripe_a if i % 2 == 0 else stripe_b)
+	c.draw_line(Vector2(from_x + 2.0, 10), Vector2(to_x - 2.0, 10), Color(1, 1, 1, 0.38), 3.0, true)
+
+func paint_knob(c: Control, dir: float) -> void:
+	var mid := Vector2(c.size.x * 0.5, 41.0)
+	S.disc(c, mid + Vector2(0, 5), 26.0, Color(bark, 0.26))
+	S.disc(c, mid, 27.5, bark)
+	S.disc(c, mid, 24.5, surface.darkened(0.16))
+	S.disc(c, mid + Vector2(0, -2.5), 23.0, cream)
+	var chevron := PackedVector2Array([
+		mid + Vector2(-dir * 5.0, -13.5), mid + Vector2(dir * 7.0, -2.5), mid + Vector2(-dir * 5.0, 8.5)
+	])
+	S.stroke(c, chevron, bark, 7.0)
+
+func paint_crest() -> void:
+	var c := sign_crest
+	var mid := Vector2(24, 24)
+	S.disc(c, mid + Vector2(0, 3), 22.0, Color(bark, 0.28))
+	S.disc(c, mid, 23.5, bark)
+	if sign_time == "Night":
+		var sky := Color("#3B3E86")
+		S.disc(c, mid, 20.5, sky)
+		S.disc(c, mid + Vector2(-2, 0), 10.5, Color("#FFE9A6"))
+		S.disc(c, mid + Vector2(3.5, -3.5), 9.0, sky)
+		S.sparkle(c, mid + Vector2(9, 8), 5.0, Color("#FFF6CC"))
+		S.disc(c, mid + Vector2(-9, -10), 1.8, Color("#FFF6CC"))
+	elif sign_time == "Sunset":
+		S.disc(c, mid, 20.5, Color("#FFC08A"))
+		S.disc(c, mid + Vector2(0, 3), 10.5, Color("#FF7A45"))
+		var ground := PackedVector2Array()
+		for i in 13:
+			var angle := lerpf(0.30, PI - 0.30, float(i) / 12.0)
+			ground.append(mid + Vector2(cos(angle), sin(angle)) * 20.5)
+		S.shape(c, ground, Color("#E7625F"))
+		c.draw_line(mid + Vector2(-19, 6), mid + Vector2(19, 6), Color("#FFE9C4"), 2.2, true)
+	else:
+		S.disc(c, mid, 20.5, Color("#A6DCFA"))
+		for k in 8:
+			var dir := Vector2.from_angle(TAU * float(k) / 8.0)
+			c.draw_line(mid + dir * 12.5, mid + dir * 17.0, Color("#F6A21E"), 3.2, true)
+		S.disc(c, mid, 10.0, Color("#E8901A"))
+		S.disc(c, mid, 8.2, Color("#FFD23F"))
+	S.crescent(c, mid, 17.5, 0.30, -PI * 0.90, -PI * 0.35)
+
+# --- Side rails: glossy enamel pin charms ------------------------------------
+
+## One enamel pin: tinted metal rim, lighter enamel face, layered icon, specular
+## crescent and an arched ribbon nameplate. Returns its button, label and canvas.
+func charm(parent: Control, at: Vector2, tint: Color, caption: String, hint: String, action: Callable, art: Callable) -> Dictionary:
+	var b := bare_button(parent, Rect2(at, CHARM_SIZE), action, hint)
+	var canvas := skin_of(b, func(c: Control) -> void:
+		paint_pin(c, Vector2(58, 54), 50.0, tint, art)
+		paint_nameplate(c, Vector2(58, 104), 55.0, tint)
+	)
+	var plate := S.label(b, caption, Rect2(2, 84, 112, 34), 22, cream)
+	plate.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	S.outlined(plate, 22, cream, bark, 6, 0.75, 0.0)
+	interactions.append(b)
+	return {"button": b, "label": plate, "skin": canvas}
+
+func paint_pin(c: Control, mid: Vector2, radius: float, tint: Color, art: Callable) -> void:
+	var face := tint.lerp(Color.WHITE, 0.62)
+	var up := mid - Vector2(0, 3)
+	S.disc(c, mid + Vector2(0, 8), radius, Color(bark, 0.22))
+	S.disc(c, mid, radius + 3.0, bark)
+	S.disc(c, mid, radius, tint.darkened(0.24))
+	S.disc(c, up, radius - 1.5, tint)
+	S.ring(c, up, radius - 6.0, tint.lightened(0.50), 4.0, -PI * 0.95, -PI * 0.55)
+	S.disc(c, up, radius - 10.5, tint.lerp(bark, 0.72))
+	S.disc(c, up, radius - 12.5, face)
+	S.ring(c, up, radius - 16.0, face.darkened(0.10), 5.0, PI * 0.12, PI * 0.80)
+	if art.is_valid(): art.call(c, up)
+	S.crescent(c, up, radius - 16.5, 0.40, -PI * 0.90, -PI * 0.30)
+
+func paint_nameplate(c: Control, mid: Vector2, half: float, tint: Color) -> void:
+	var steps := 12
+	var upper := PackedVector2Array()
+	var lower := PackedVector2Array()
+	for i in steps + 1:
+		var t := lerpf(-1.0, 1.0, float(i) / float(steps))
+		var sag := -7.0 * t * t
+		upper.append(mid + Vector2(t * half, sag - 15.0))
+		lower.append(mid + Vector2(t * half, sag + 15.0))
+	var band := upper.duplicate()
+	band.append(mid + Vector2(half - 9.0, -7.0))
+	for i in range(steps, -1, -1): band.append(lower[i])
+	band.append(mid + Vector2(-half + 9.0, -7.0))
+	var shadow := PackedVector2Array()
+	for p in band: shadow.append(p + Vector2(0, 4))
+	c.draw_colored_polygon(shadow, Color(bark, 0.22))
+	S.shape(c, band, tint.darkened(0.10), bark, 3.0)
+	var sheen := PackedVector2Array()
+	for i in range(2, steps - 1): sheen.append(upper[i] + Vector2(0, 5))
+	c.draw_polyline(sheen, Color(1, 1, 1, 0.42), 2.6, true)
+
+func art_rush(c: Control, mid: Vector2) -> void:
+	var pct := clampf(float(game.rush_charge) / float(game.RUSH_GOAL), 0.0, 1.0)
+	var ready: bool = pct >= 1.0 and game.fever <= 0.0
+	# The charge fills the pin's metal rim.
+	S.ring(c, mid, 43.8, Color(bark, 0.30), 7.0)
+	if pct > 0.0: S.ring(c, mid, 43.8, a_gold.lerp(Color.WHITE, 0.62), 5.5, -PI * 0.5, -PI * 0.5 + TAU * pct)
+	var bolt := PackedVector2Array()
+	for p: Vector2 in [Vector2(6, -29), Vector2(-17, 4), Vector2(-3, 4), Vector2(-9, 29), Vector2(17, -8), Vector2(3, -8)]:
+		bolt.append(mid + p)
+	S.shape(c, bolt, a_gold.lerp(Color("#FFE45C"), 0.55) if ready else cream.lerp(a_gold, 0.22 + pct * 0.40), bark, 3.5)
+	c.draw_line(mid + Vector2(3, -22), mid + Vector2(-10, -1), Color(1, 1, 1, 0.65), 3.0, true)
+	if ready: S.sparkle(c, mid + Vector2(24, -22), 9.0, Color.WHITE, bark, 2.0)
+
+func art_promo(c: Control, at: Vector2) -> void:
+	var mid := at + Vector2(-7, 1)
+	var cone := PackedVector2Array([mid + Vector2(-20, -7), mid + Vector2(16, -24), mid + Vector2(16, 22), mid + Vector2(-20, 6)])
+	var grip := PackedVector2Array([mid + Vector2(-11, 7), mid + Vector2(1, 10), mid + Vector2(-2, 27), mid + Vector2(-14, 24)])
+	S.shape(c, grip, a_gold.lerp(Color("#FFD76A"), 0.30), bark, 3.0)
+	S.shape(c, cone, cream, bark, 3.2)
+	c.draw_line(mid + Vector2(-14, -5), mid + Vector2(10, -16), Color(1, 1, 1, 0.9), 3.0, true)
+	c.draw_style_box(S.flat(a_coral, 4.0, bark, 3), Rect2(mid + Vector2(-30, -8), Vector2(12, 15)))
+	S.shape(c, S.ellipse_points(mid + Vector2(16, -1), 7.0, 24.0), a_coral.lerp(surface, 0.18), bark, 3.0)
+	for reach: float in [15.0, 25.0]:
+		S.ring(c, mid + Vector2(20, -1), reach, bark, 3.6, -0.62, 0.62)
+
+func art_gacha(c: Control, mid: Vector2) -> void:
+	var half := PackedVector2Array()
+	for i in 17:
+		var angle := PI * float(i) / 16.0
+		half.append(mid + Vector2(cos(angle), sin(angle)) * 27.0)
+	S.disc(c, mid, 30.0, bark)
+	S.disc(c, mid, 27.0, a_coral.lerp(surface, 0.10))
+	c.draw_colored_polygon(half, cream)
+	S.ring(c, mid, 28.5, bark, 3.4)
+	c.draw_line(mid + Vector2(-28, 0), mid + Vector2(28, 0), bark, 4.0, true)
+	S.ring(c, mid, 20.0, Color(1, 1, 1, 0.75), 4.0, -PI * 0.88, -PI * 0.58)
+	S.disc(c, mid, 10.0, bark)
+	S.disc(c, mid, 7.2, a_gold.lerp(Color("#FFD76A"), 0.35))
+	S.disc(c, mid + Vector2(-2, -2), 2.4, Color(1, 1, 1, 0.8))
+
+func art_gift(c: Control, mid: Vector2) -> void:
+	var wrap := a_coral.lerp(surface, 0.08)
+	var bow := a_gold.lerp(Color("#FFD76A"), 0.30)
+	for side: float in [-1.0, 1.0]:
+		S.shape(c, S.ellipse_points(mid + Vector2(side * 12.0, -26), 11.5, 8.0, 18), bow, bark, 3.0)
+		S.disc(c, mid + Vector2(side * 12.0, -26), 3.4, bow.darkened(0.26))
+	c.draw_style_box(S.flat(wrap.darkened(0.08), 6.0, bark, 3), Rect2(mid + Vector2(-25, -8), Vector2(50, 36)))
+	c.draw_style_box(S.flat(wrap.lightened(0.22), 6.0, bark, 3), Rect2(mid + Vector2(-30, -20), Vector2(60, 17)))
+	c.draw_rect(Rect2(mid + Vector2(-6.5, -17), Vector2(13, 42)), bow)
+	for x: float in [-6.5, 6.5]:
+		c.draw_line(mid + Vector2(x, -17), mid + Vector2(x, 25), bark, 2.2, true)
+	c.draw_line(mid + Vector2(-24, -15), mid + Vector2(-12, -15), Color(1, 1, 1, 0.65), 3.0, true)
+	S.disc(c, mid + Vector2(0, -24), 6.5, bark)
+	S.disc(c, mid + Vector2(0, -24), 4.2, bow)
+
+func art_event(c: Control, mid: Vector2) -> void:
+	if game.events.critic_ready and not game.events.delivery_active:
+		S.star(c, mid + Vector2(0, 5), 30.0, a_gold.darkened(0.22), bark, 3.2)
+		S.star(c, mid + Vector2(0, 2), 30.0, a_gold.lerp(Color("#FFE45C"), 0.5), bark, 3.2)
+		c.draw_line(mid + Vector2(-9, -8), mid + Vector2(-3, -17), Color(1, 1, 1, 0.7), 3.0, true)
+	else:
+		var bowl: Texture2D = game.theme_pack.texture("ui/icon_ramen.png")
+		if bowl != null: c.draw_texture_rect(bowl, Rect2(mid - Vector2(33, 34), Vector2(66, 66)), false)
+
+func build_left_rail() -> void:
 	left_rail = Control.new()
 	left_rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(left_rail)
-	rush_rail_btn = button(left_rail, "", Rect2(0, 0, 124, 124), surface, func(): game.trigger_rush_boost())
-	for st_name in ["normal", "hover", "pressed"]:
-		var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
-		rush_rail_btn.add_theme_stylebox_override(st_name, cozy_box(col, 62, Color.TRANSPARENT, 8))
-	attach_squash(rush_rail_btn)
-	rush_rail_btn.tooltip_text = "Serve shoppers to charge Free 2× Cozy Rush!"
-	rush_rail_ring = Control.new()
-	rush_rail_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	S.place(rush_rail_btn, rush_rail_ring, Rect2(0, 0, 124, 124))
-	rush_rail_ring.draw.connect(func():
-		var pct := clampf(float(game.rush_charge) / float(game.RUSH_GOAL), 0.0, 1.0)
-		rush_rail_ring.draw_arc(Vector2(62, 58), 53, 0, TAU, 32, Color(edge, 0.55), 7.0, true)
-		if pct > 0.0:
-			rush_rail_ring.draw_arc(Vector2(62, 58), 53, -PI * 0.5, -PI * 0.5 + TAU * pct, 32,
-				game.theme_pack.color("accent_gold"), 7.5, true)
-		var bolt := PackedVector2Array([
-			Vector2(67, 24), Vector2(44, 62), Vector2(60, 62),
-			Vector2(54, 90), Vector2(80, 50), Vector2(63, 50)
-		])
-		rush_rail_ring.draw_colored_polygon(bolt, gold.lerp(game.theme_pack.color("accent_gold"), 0.65) if pct >= 1.0 else tile)
-		rush_rail_ring.draw_polyline(bolt + PackedVector2Array([bolt[0]]), ink, 3.0, true)
-	)
-	var rush_tag := Panel.new()
-	rush_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rush_tag.position = Vector2(5, 96)
-	rush_tag.size = Vector2(114, 36)
-	rush_tag.add_theme_stylebox_override("panel", cozy_box(surface, 17, Color.TRANSPARENT, 4))
-	rush_rail_btn.add_child(rush_tag)
-	rush_rail_lbl = S.label(rush_tag, "0/8", Rect2(0, -2, 114, 36), 24, ink)
-	rush_rail_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	rush_rail_dot = make_dot(rush_rail_btn, Vector2(82, -6), "2×", Color("#00C48C"))
+
+	# Pin 1: free 2× Cozy Rush meter (sunset amber).
+	var rush := charm(left_rail, Vector2.ZERO, a_gold.lerp(a_coral, 0.24).lerp(surface, 0.12), "0/8",
+		"Serve shoppers to charge Free 2× Cozy Rush!", func(): game.trigger_rush_boost(), art_rush)
+	rush_rail_btn = rush.button
+	rush_rail_ring = rush.skin
+	rush_rail_lbl = rush.label
+	rush_rail_dot = make_dot(rush_rail_btn, Vector2(78, -8), "2×", a_mint.darkened(0.08))
 	rush_rail_dot.visible = false
-	interactions.append(rush_rail_btn)
 
-	# Badge 2 (Left): Street Promote Megaphone (Active "call shoppers in!" button, 50pt!)
-	promo_rail_btn = button(left_rail, "", Rect2(0, 152, 124, 124), mint, func(): game.street_promote())
-	for st_name in ["normal", "hover", "pressed"]:
-		var col := mint.lightened(0.08) if st_name == "hover" else (mint.darkened(0.06) if st_name == "pressed" else mint)
-		promo_rail_btn.add_theme_stylebox_override(st_name, cozy_box(col, 62, Color.TRANSPARENT, 8))
-	attach_squash(promo_rail_btn)
-	promo_rail_btn.tooltip_text = "Street Promote — Call fresh shoppers into the Mart!"
-	var mega := Control.new()
-	mega.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	S.place(promo_rail_btn, mega, Rect2(14, 12, 96, 86))
-	mega.draw.connect(func():
-		# Megaphone cone + handle + sound waves
-		var cone := PackedVector2Array([Vector2(22, 42), Vector2(64, 20), Vector2(64, 66), Vector2(22, 52)])
-		mega.draw_colored_polygon(cone, surface)
-		mega.draw_polyline(cone + PackedVector2Array([cone[0]]), ink, 3.5, true)
-		mega.draw_rect(Rect2(28, 52, 11, 20), gold.lerp(game.theme_pack.color("accent_gold"), 0.5))
-		mega.draw_rect(Rect2(14, 40, 10, 14), coral.lerp(game.theme_pack.color("accent_coral"), 0.5))
-		mega.draw_arc(Vector2(66, 43), 12, -0.7, 0.7, 12, ink, 3.5, true)
-		mega.draw_arc(Vector2(66, 43), 21, -0.75, 0.75, 14, ink, 3.0, true)
-	)
-	var p_tag := Panel.new()
-	p_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p_tag.position = Vector2(5, 96)
-	p_tag.size = Vector2(114, 36)
-	p_tag.add_theme_stylebox_override("panel", cozy_box(surface, 17, Color.TRANSPARENT, 4))
-	promo_rail_btn.add_child(p_tag)
-	promo_rail_lbl = S.label(p_tag, "Promo", Rect2(0, -2, 114, 36), 24, ink)
-	promo_rail_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	interactions.append(promo_rail_btn)
+	# Pin 2: Street Promote megaphone (mint teal).
+	var promo := charm(left_rail, Vector2(0, CHARM_STEP), a_mint.lerp(Color("#3FC3C9"), 0.35).lerp(surface, 0.22), "Promo",
+		"Street Promote — Call fresh shoppers into the Mart!", func(): game.street_promote(), art_promo)
+	promo_rail_btn = promo.button
+	promo_rail_lbl = promo.label
 
-	# --- RIGHT SIDE-RAIL (Floating Circular Game Badges, 50pt!) ---
+func build_right_rail() -> void:
 	rail = Control.new()
 	rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(rail)
 
-	# Badge 1: Gachapon Capsule (always visible)
-	gacha_rail_btn = button(rail, "", Rect2(0, 0, 124, 124), surface, open_page.bind(6))
-	for st_name in ["normal", "hover", "pressed"]:
-		var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
-		gacha_rail_btn.add_theme_stylebox_override(st_name, cozy_box(col, 62, Color.TRANSPARENT, 8))
-	attach_squash(gacha_rail_btn)
-	gacha_rail_btn.tooltip_text = "In-Store Gachapon"
-	var cap := Control.new()
-	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	S.place(gacha_rail_btn, cap, Rect2(18, 12, 88, 88))
-	cap.draw.connect(func():
-		cap.draw_circle(Vector2(44, 44), 32, ink)
-		cap.draw_circle(Vector2(44, 44), 29, coral.lerp(game.theme_pack.color("accent_coral"), 0.55))
-		cap.draw_arc(Vector2(44, 44), 29, 0, PI, 24, surface, 23.0)
-		cap.draw_arc(Vector2(44, 44), 30.5, 0, TAU, 28, ink, 4.0, true)
-		cap.draw_line(Vector2(14, 44), Vector2(74, 44), ink, 4.0)
-		cap.draw_circle(Vector2(44, 44), 9.5, gold.lerp(game.theme_pack.color("accent_gold"), 0.6))
-		cap.draw_arc(Vector2(44, 44), 9.5, 0, TAU, 18, ink, 3.0, true)
-	)
-	var g_tag := Panel.new()
-	g_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	g_tag.position = Vector2(5, 96)
-	g_tag.size = Vector2(114, 36)
-	g_tag.add_theme_stylebox_override("panel", cozy_box(surface, 17, Color.TRANSPARENT, 4))
-	gacha_rail_btn.add_child(g_tag)
-	var g_lbl := S.label(g_tag, "Gacha", Rect2(0, -2, 114, 36), 24, ink)
-	g_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	gacha_rail_dot = make_dot(gacha_rail_btn, Vector2(82, -6), "2")
+	# Pin 1: Gachapon capsule (coral cream), always visible.
+	var gacha := charm(rail, Vector2.ZERO, a_coral.lerp(surface, 0.30), "Gacha", "In-Store Gachapon", open_page.bind(6), art_gacha)
+	gacha_rail_btn = gacha.button
+	gacha_rail_dot = make_dot(gacha_rail_btn, Vector2(78, -8), "2")
 	gacha_rail_dot_lbl = gacha_rail_dot.get_child(0)
-	interactions.append(gacha_rail_btn)
 
-	# Badge 2: Daily Gift Box (contextual: hides once claimed!)
-	daily_rail_btn = button(rail, "", Rect2(0, 152, 124, 124), gold, func(): game.events.claim_daily())
-	for st_name in ["normal", "hover", "pressed"]:
-		var col := gold.lightened(0.08) if st_name == "hover" else (gold.darkened(0.06) if st_name == "pressed" else gold)
-		daily_rail_btn.add_theme_stylebox_override(st_name, cozy_box(col, 62, Color.TRANSPARENT, 8))
-	attach_squash(daily_rail_btn)
-	daily_rail_btn.tooltip_text = "Claim Daily Gift!"
-	var gift_icon := Control.new()
-	gift_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	S.place(daily_rail_btn, gift_icon, Rect2(18, 14, 88, 84))
-	gift_icon.draw.connect(func():
-		gift_icon.draw_style_box(cozy_box(coral.lerp(game.theme_pack.color("accent_coral"), 0.55), 10, Color.TRANSPARENT, 5), Rect2(16, 30, 56, 44))
-		gift_icon.draw_style_box(cozy_box(surface, 8, Color.TRANSPARENT, 4), Rect2(10, 20, 68, 17))
-		gift_icon.draw_rect(Rect2(39, 20, 10, 54), gold.lerp(game.theme_pack.color("accent_gold"), 0.6))
-		gift_icon.draw_circle(Vector2(34, 16), 9, coral.lerp(game.theme_pack.color("accent_coral"), 0.55))
-		gift_icon.draw_circle(Vector2(54, 16), 9, coral.lerp(game.theme_pack.color("accent_coral"), 0.55))
-	)
-	var d_tag := Panel.new()
-	d_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	d_tag.position = Vector2(5, 96)
-	d_tag.size = Vector2(114, 36)
-	d_tag.add_theme_stylebox_override("panel", cozy_box(surface, 17, Color.TRANSPARENT, 4))
-	daily_rail_btn.add_child(d_tag)
-	var d_lbl := S.label(d_tag, "Gift!", Rect2(0, -2, 114, 36), 24, ink)
-	d_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	make_dot(daily_rail_btn, Vector2(82, -6), "!")
-	interactions.append(daily_rail_btn)
+	# Pin 2: Daily gift (warm honey gold), hides once claimed.
+	var daily := charm(rail, Vector2(0, CHARM_STEP), a_gold.lerp(surface, 0.16), "Gift!", "Claim Daily Gift!",
+		func(): game.events.claim_daily(), art_gift)
+	daily_rail_btn = daily.button
+	make_dot(daily_rail_btn, Vector2(78, -8), "!")
 
-	# Badge 3: Live Event (Scooter Delivery or Food Critic)
-	event_rail_btn = button(rail, "", Rect2(0, 304, 124, 124), mint, tap_event_pill)
-	for st_name in ["normal", "hover", "pressed"]:
-		var col := mint.lightened(0.08) if st_name == "hover" else (mint.darkened(0.06) if st_name == "pressed" else mint)
-		event_rail_btn.add_theme_stylebox_override(st_name, cozy_box(col, 62, Color.TRANSPARENT, 8))
-	attach_squash(event_rail_btn)
-	S.icon(event_rail_btn, game.theme_pack.texture("ui/icon_ramen.png"), Rect2(22, 14, 80, 80))
-	var e_tag := Panel.new()
-	e_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	e_tag.position = Vector2(0, 96)
-	e_tag.size = Vector2(124, 36)
-	e_tag.add_theme_stylebox_override("panel", cozy_box(gold, 17, Color.TRANSPARENT, 4))
-	event_rail_btn.add_child(e_tag)
-	event_rail_lbl = S.label(e_tag, "30s", Rect2(0, -2, 124, 36), 24, ink)
-	event_rail_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	make_dot(event_rail_btn, Vector2(82, -6), "!")
+	# Pin 3: live event, a scooter delivery or the food critic (jade mint).
+	var live := charm(rail, Vector2(0, CHARM_STEP * 2.0), a_mint.lerp(Color("#8FD6A4"), 0.45).lerp(surface, 0.14), "30s", "", tap_event_pill, art_event)
+	event_rail_btn = live.button
+	event_rail_lbl = live.label
+	event_rail_skin = live.skin
+	make_dot(event_rail_btn, Vector2(78, -8), "!")
 	event_rail_btn.visible = false
 	event_pill = event_rail_btn
-	interactions.append(event_rail_btn)
 
-	# --- BOTTOM THUMB-ZONE (Floating Quest Strip + 5 Plump Cozy Dock Buttons) ---
+# --- Bottom thumb zone: parchment quest memo tucked behind an oak counter tray --
+
+func memo_paper(tone: Color, ready: bool) -> StyleBox:
+	var paper := S.Layered.new()
+	var base := S.flat(bark if ready else wood_lo.lerp(bark, 0.35), 28.0)
+	base.shadow_color = Color(bark, 0.22)
+	base.shadow_size = 10
+	base.shadow_offset = Vector2(0, 5)
+	paper.add(base)
+	paper.add(S.flat(tone.darkened(0.16).lerp(wood, 0.22), 25.0), 3.0, 3.0, 3.0, 3.0)
+	paper.add(S.flat(tone, 25.0), 3.0, 3.0, 3.0, 10.0)
+	paper.add(S.gloss_band(0.50, 20.0), 10.0, 8.0, 10.0, 0.0, 0.30)
+	return paper
+
+func build_dock() -> void:
 	dock = Control.new()
 	dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dock)
 
-	# Floating Quest Strip directly above the 5-button dock (40pt+ comfortable tap!)
-	quest = button(dock, "", Rect2(16, -114, 1008, 98), surface, tap_quest)
-	for st_name in ["normal", "hover", "pressed"]:
-		var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
-		quest.add_theme_stylebox_override(st_name, cozy_box(col, 36, Color.TRANSPARENT, 7))
-	attach_squash(quest)
-	quest_ready = false
-	quest_check_badge = Panel.new()
+	# Parchment memo: its bottom edge slips behind the tray rim.
+	quest = bare_button(dock, Rect2(34, -120, 972, 114), tap_quest)
+	quest_skin = skin_of(quest, paint_memo)
+	quest_check_badge = Control.new()
 	quest_check_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	quest_check_badge.position = Vector2(18, 18)
-	quest_check_badge.size = Vector2(58, 58)
-	quest_check_badge.add_theme_stylebox_override("panel", cozy_box(tile, 29, Color.TRANSPARENT, 4))
-	quest.add_child(quest_check_badge)
-	var qc_lbl := S.label(quest_check_badge, "★", Rect2(0, -2, 58, 58), 32, ink)
-	qc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	quest_meta = S.label(quest, "", Rect2(90, 8, 600, 32), 24, muted)
-	quest_text = S.label(quest, "", Rect2(90, 40, 610, 46), 33, ink)
-	quest_badge = S.label(quest, "", Rect2(704, 12, 282, 68), 30, ink)
-	quest_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	S.place(quest, quest_check_badge, Rect2(10, 6, 92, 92))
+	quest_check_badge.draw.connect(paint_seal)
+	quest_check_badge.pivot_offset = Vector2(46, 46)
+	quest_meta = S.label(quest, "", Rect2(118, 9, 560, 32), 22, muted)
+	S.inked(quest_meta, 22, ink.lerp(wood, 0.45), 0.6)
+	quest_text = S.label(quest, "", Rect2(118, 39, 640, 50), 33, ink)
+	S.inked(quest_text, 33, ink, 0.7)
+	quest_stamp = Control.new()
+	quest_stamp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	S.place(quest, quest_stamp, Rect2(650, 12, 304, 78))
+	quest_stamp.pivot_offset = Vector2(152, 39)
+	quest_stamp.draw.connect(paint_stamp)
+	quest_badge = S.label(quest, "", Rect2(650, 12, 304, 74), 30, ink)
+	quest_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	interactions.append(quest)
+	style_quest(false)
+
+	# Sculpted oak counter tray housing five cushioned tabs.
+	var tray := Panel.new()
+	tray.mouse_filter = Control.MOUSE_FILTER_STOP
+	tray.add_theme_stylebox_override("panel", S.trough(surface.lerp(edge, 0.62), 42.0, wood, bark, 10.0, 8.0, 0.30))
+	S.place(dock, tray, Rect2(0, -14, 1040, 192))
+	shields.append(tray)
+	skin_of(tray, func(c: Control) -> void:
+		# Soft bevel highlight along the top of the timber rim.
+		c.draw_line(Vector2(44, 6.5), Vector2(c.size.x - 44.0, 6.5), Color(1, 1, 1, 0.30), 3.0, true)
+	)
 
 	var dock_items := [
-		["Decor", 0, "props/snack_shelf_front.png"],
-		["Staff", 1, "characters/manager.png"],
-		["Book", 5, "ui/icon_ramen.png"],
-		["R&D", 2, "ui/token_crate.png"],
-		["Tabs", 3, "ui/clipboard_icon.png"]
+		["Decor", 0, "props/snack_shelf_front.png", a_coral.lerp(a_gold, 0.60).lerp(surface, 0.52), Rect2(7, -12, 178, 94)],
+		["Staff", 1, "characters/manager.png", a_mint.lerp(Color("#A9C79B"), 0.45).lerp(surface, 0.52), Rect2(40, -32, 112, 116)],
+		["Book", 5, "ui/icon_ramen.png", a_gold.lerp(surface, 0.46), Rect2(40, -30, 112, 112)],
+		["R&D", 2, "ui/token_crate.png", Color("#6FBDF0").lerp(surface, 0.50), Rect2(40, -30, 112, 112)],
+		["Tabs", 3, "ui/clipboard_icon.png", surface.lerp(wood, 0.30), Rect2(40, -32, 112, 116)]
 	]
 	for i in dock_items.size():
 		var item: Array = dock_items[i]
 		var target_page: int = item[1]
-		var b := button(dock, "", Rect2(15 + 204 * i, 0, 194, 162), surface, open_page.bind(target_page))
-		for st_name in ["normal", "hover", "pressed"]:
-			var col := surface.lightened(0.08) if st_name == "hover" else (surface.darkened(0.06) if st_name == "pressed" else surface)
-			b.add_theme_stylebox_override(st_name, cozy_box(col, 34, Color.TRANSPARENT, 8))
-		attach_squash(b)
+		var tint: Color = item[3]
+		var b := Button.new()
+		b.add_theme_stylebox_override("normal", pillow(tint, 30.0))
+		b.add_theme_stylebox_override("hover", pillow(tint.lightened(0.10), 30.0))
+		b.add_theme_stylebox_override("pressed", pillow(tint.darkened(0.06), 30.0, 4.0))
+		b.add_theme_stylebox_override("focus", S.flat(Color.TRANSPARENT, 30.0, ink, 4))
+		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		b.pressed.connect(open_page.bind(target_page))
+		S.place(dock, b, Rect2(22 + 201 * i, 7, 192, 144))
 		interactions.append(b)
 		b.tooltip_text = HEADERS[target_page]
-		S.icon(b, game.theme_pack.texture(item[2]), Rect2(51, 10, 92, 86))
-		var title := S.label(b, item[0], Rect2(0, 100, 194, 52), 31, ink)
+		var sprite := S.icon(b, game.theme_pack.texture(item[2]), item[4])
+		attach_lift(b, sprite)
+		var title := S.label(b, item[0], Rect2(0, 86, 192, 46), 28, cream)
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var dot := make_dot(b, Vector2(158, -6))
+		S.outlined(title, 28, cream, bark, 7, 0.75, 0.22)
+		var dot := make_dot(b, Vector2(154, -12))
 		dot.visible = false
 		dock_dots.append(dot)
 
-	# Sleek translucent room cue pill above Quest strip
+	# Chalk-tag room cue above the memo.
 	var hint_back := Panel.new()
 	hint_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hint_back.position = Vector2(150, -174)
-	hint_back.size = Vector2(740, 48)
-	var h_style := StyleBoxFlat.new()
-	h_style.bg_color = Color(ink, 0.78)
-	h_style.set_corner_radius_all(24)
-	hint_back.add_theme_stylebox_override("panel", h_style)
+	hint_back.position = Vector2(150, -184)
+	hint_back.size = Vector2(740, 52)
+	var hint_look := S.Layered.new()
+	hint_look.add(S.flat(Color(bark, 0.94), 26.0)).add(S.flat(Color(wood_hi, 0.85), 23.0), 3.0, 3.0, 3.0, 3.0).add(S.flat(Color(cocoa, 0.97), 21.0), 5.5, 5.5, 5.5, 5.5)
+	hint_back.add_theme_stylebox_override("panel", hint_look)
 	dock.add_child(hint_back)
-	tip = S.label(hint_back, "", Rect2(14, 0, 712, 48), 25, surface)
+	tip = S.label(hint_back, "", Rect2(16, 0, 708, 52), 25, cream)
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	S.inked(tip, 25, cream, 0.5)
 	hint_back.modulate.a = 0
-	layout()
-	update_live()
-	if was_theme_picker: open_page(4)
+
+func paint_memo(c: Control) -> void:
+	var paper := surface.lerp(a_gold, 0.34) if quest_ready else surface
+	c.draw_style_box(memo_paper(paper, quest_ready), Rect2(Vector2.ZERO, c.size))
+	# Perforated stub under the wax seal, like a tear-off task slip.
+	c.draw_dashed_line(Vector2(108, 14), Vector2(108, c.size.y - 22.0), Color(wood_lo, 0.50), 2.6, 7.0)
+	if not quest_ready:
+		c.draw_style_box(S.flat(Color(wood, 0.16), 26.0), Rect2(c.size.x - 208.0, 26, 184, 52))
+	# Folded corner.
+	var fold := PackedVector2Array([Vector2(c.size.x - 40.0, 3.5), Vector2(c.size.x - 3.5, 38), Vector2(c.size.x - 34.0, 32)])
+	S.shape(c, fold, paper.darkened(0.12).lerp(wood, 0.18), Color(wood_lo, 0.75), 2.0)
+
+func paint_seal() -> void:
+	var c := quest_check_badge
+	var mid := Vector2(46, 46)
+	var wax := a_mint.darkened(0.10) if quest_ready else a_coral.lerp(wood_lo, 0.30)
+	var rim := wax.lerp(bark, 0.62)
+	if quest_ready:
+		S.disc(c, mid, 46.0, Color(a_mint, 0.20))
+		S.disc(c, mid, 41.5, Color(a_mint, 0.28))
+	else:
+		S.disc(c, mid + Vector2(0, 5), 35.0, Color(bark, 0.22))
+	for k in 12: S.disc(c, mid + Vector2.from_angle(TAU * float(k) / 12.0) * 27.0, 11.5, rim)
+	S.disc(c, mid, 29.0, rim)
+	for k in 12: S.disc(c, mid + Vector2.from_angle(TAU * float(k) / 12.0) * 27.0, 8.8, wax)
+	S.disc(c, mid, 28.0, wax)
+	S.ring(c, mid, 21.5, wax.darkened(0.22), 3.0)
+	S.ring(c, mid, 21.5, wax.lightened(0.40), 3.0, -PI * 0.95, -PI * 0.45)
+	if quest_ready:
+		var tick := PackedVector2Array([mid + Vector2(-12, 0), mid + Vector2(-3, 9), mid + Vector2(13, -10)])
+		S.stroke(c, tick, wax.darkened(0.45), 11.0)
+		S.stroke(c, tick, Color.WHITE, 6.5)
+	else:
+		S.star(c, mid + Vector2(0, 1), 15.0, cream, wax.darkened(0.45), 2.6)
+	S.crescent(c, mid, 24.0, 0.30, -PI * 0.92, -PI * 0.40)
+
+func paint_stamp() -> void:
+	var c := quest_stamp
+	var plate := a_gold.lerp(Color("#FFD76A"), 0.30)
+	c.draw_style_box(S.cushion(plate, 22.0, bark, 7.0, 0.46, 0.0, 0.26), Rect2(Vector2.ZERO, c.size))
+	c.draw_style_box(S.flat(Color.TRANSPARENT, 15.0, Color(1, 1, 1, 0.55), 2), Rect2(9, 8, c.size.x - 18.0, c.size.y - 24.0))
+	S.sparkle(c, Vector2(c.size.x - 12.0, 8), 15.0, Color.WHITE, bark, 2.4)
+	S.sparkle(c, Vector2(14, c.size.y - 14.0), 9.0, Color.WHITE, bark, 2.0)
+
+## Switches the memo between its resting look and the gleaming claim state.
+func style_quest(ready: bool) -> void:
+	quest_ready = ready
+	quest_stamp.visible = ready
+	if ready:
+		S.outlined(quest_badge, 31, Color.WHITE, bark, 9, 0.8)
+		quest_badge.position = Vector2(650, 10)
+		quest_badge.size = Vector2(304, 70)
+		quest_text.size.x = 524
+	else:
+		S.inked(quest_badge, 27, ink, 0.65)
+		quest_badge.position = Vector2(quest.size.x - 208.0, 26)
+		quest_badge.size = Vector2(184, 50)
+		quest_text.size.x = 636
+	quest_skin.queue_redraw()
+	quest_check_badge.queue_redraw()
+	if stamp_pulse: stamp_pulse.kill()
+	quest_stamp.scale = Vector2.ONE
+	quest_check_badge.scale = Vector2.ONE
+	if ready:
+		stamp_pulse = quest_stamp.create_tween().set_loops()
+		stamp_pulse.tween_property(quest_stamp, "scale", Vector2(1.045, 1.045), 0.55).set_trans(Tween.TRANS_SINE)
+		stamp_pulse.parallel().tween_property(quest_check_badge, "scale", Vector2(1.08, 1.08), 0.55).set_trans(Tween.TRANS_SINE)
+		stamp_pulse.tween_property(quest_stamp, "scale", Vector2.ONE, 0.55).set_trans(Tween.TRANS_SINE)
+		stamp_pulse.parallel().tween_property(quest_check_badge, "scale", Vector2.ONE, 0.55).set_trans(Tween.TRANS_SINE)
 
 func cycle_room(delta: int) -> void:
 	var count: int = game.ROOM_NAMES.size()
@@ -561,14 +994,17 @@ func blocks_world(at: Vector2) -> bool:
 	if is_overlay_open(): return true
 	for control in interactions:
 		if control.is_visible_in_tree() and control.get_global_rect().has_point(at): return true
+	for control in shields:
+		if control.is_visible_in_tree() and control.get_global_rect().has_point(at): return true
 	return false
 
 func _process(delta: float) -> void:
 	bob_time += delta
+	roll_coins(delta)
 	if is_instance_valid(daily_rail_btn) and daily_rail_btn.visible:
-		daily_rail_btn.position.y = 152.0 + sin(bob_time * 4.2) * 5.0
+		daily_rail_btn.position.y = CHARM_STEP + sin(bob_time * 4.2) * 5.0
 	if is_instance_valid(event_rail_btn) and event_rail_btn.visible:
-		var base_y := 304.0 if (is_instance_valid(daily_rail_btn) and daily_rail_btn.visible) else 152.0
+		var base_y := CHARM_STEP * 2.0 if (is_instance_valid(daily_rail_btn) and daily_rail_btn.visible) else CHARM_STEP
 		event_rail_btn.position.y = base_y + sin(bob_time * 4.8) * 5.0
 	if is_instance_valid(rush_rail_btn) and game.rush_charge >= game.RUSH_GOAL and game.fever <= 0.0:
 		rush_rail_btn.position.y = sin(bob_time * 5.2) * 5.0
@@ -576,9 +1012,9 @@ func _process(delta: float) -> void:
 		rush_rail_btn.position.y = 0.0
 	if is_instance_valid(promo_rail_btn):
 		if game.promo_wait <= 0.0:
-			promo_rail_btn.position.y = 152.0 + sin(bob_time * 3.8 + 1.0) * 4.0
+			promo_rail_btn.position.y = CHARM_STEP + sin(bob_time * 3.8 + 1.0) * 4.0
 		else:
-			promo_rail_btn.position.y = 152.0
+			promo_rail_btn.position.y = CHARM_STEP
 	if delivery_modal_open and is_instance_valid(delivery_timer_label) and game.events.delivery_active:
 		delivery_timer_label.text = "Tap the 3 requested items before the rider leaves! (%ds)" % ceili(game.events.delivery_timer)
 	if not editing_tab or not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD): return
@@ -586,6 +1022,36 @@ func _process(delta: float) -> void:
 	if current != keyboard_height:
 		keyboard_height = current
 		layout()
+
+## The counter rolls toward the real balance instead of jumping: most of the
+## gap closes in about 0.3s, and it always moves at least one coin per frame.
+func roll_coins(delta: float) -> void:
+	if not is_instance_valid(money) or display_coins < 0.0: return
+	var target := float(game.data.coins)
+	if is_equal_approx(display_coins, target): return
+	var step := maxf(absf(target - display_coins) * minf(1.0, delta * 12.0), 1.0)
+	display_coins = move_toward(display_coins, target, step)
+	show_coins(roundi(display_coins))
+
+## Long balances step the type down instead of being cut off with an ellipsis.
+func show_coins(amount: int) -> void:
+	money.text = digits(amount)
+	var length := money.text.length()
+	money.label_settings.font_size = 44 if length <= 7 else (36 if length <= 9 else 29)
+
+## Golden pop when coins arrive: the coin bounces, the number flashes white and a ring of sparkles opens.
+func pop_coins() -> void:
+	pop_widget(wallet_panel)
+	if coin_fx: coin_fx.kill()
+	coin_icon.scale = Vector2(1.30, 1.30)
+	burst = 0.0
+	coin_fx = coin_icon.create_tween().set_parallel(true)
+	coin_fx.tween_property(coin_icon, "scale", Vector2.ONE, 0.42).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	coin_fx.tween_property(money.label_settings, "font_color", coin_ink, 0.40).from(Color.WHITE)
+	coin_fx.tween_method(func(value: float) -> void:
+		burst = value
+		coin_burst.queue_redraw()
+	, 0.0, 1.0, 0.45)
 
 func layout() -> void:
 	var viewport := get_viewport_rect().size
@@ -600,9 +1066,9 @@ func layout() -> void:
 		safe_bottom = maxf(0.0, window_size.y - safe.end.y) * ratio
 	top.position = Vector2(left, 18 + safe_top)
 	if is_instance_valid(rail):
-		rail.position = Vector2(left + 900, 158 + safe_top)
+		rail.position = Vector2(left + 924, 146 + safe_top)
 	if is_instance_valid(left_rail):
-		left_rail.position = Vector2(left + 16, 178 + safe_top)
+		left_rail.position = Vector2(left + 20, 184 + safe_top)
 	dock.position = Vector2(left, viewport.y - 186 - safe_bottom)
 	if is_instance_valid(pane):
 		pane.position = Vector2(left, (viewport.y - pane.size.y) * 0.5)
@@ -614,7 +1080,7 @@ func layout() -> void:
 	if is_instance_valid(dialogue_card):
 		dialogue_card.position = Vector2(left + 26, viewport.y - safe_bottom - dialogue_card.size.y - 34)
 	if is_instance_valid(toast_card):
-		toast_card.position.x = left + 50
+		toast_card.position.x = left + 172
 
 func pop_widget(node: Control) -> void:
 	if not is_instance_valid(node): return
@@ -626,14 +1092,17 @@ func pop_widget(node: Control) -> void:
 func update_live() -> void:
 	if not is_instance_valid(money): return
 	if is_instance_valid(star_ribbon_label):
-		star_ribbon_label.text = "★ %.1f" % game.data.store_stars
+		star_ribbon_label.text = "%.1f" % game.data.store_stars
 	if is_instance_valid(portrait_ring):
 		portrait_ring.queue_redraw()
 	update_quest()
-	if last_coins >= 0 and game.data.coins > last_coins:
-		pop_widget(wallet_panel)
+	if display_coins < 0.0:
+		# First paint after a (re)build: show the balance at once, no roll.
+		display_coins = float(game.data.coins)
+		show_coins(game.data.coins)
+	elif last_coins >= 0 and game.data.coins > last_coins:
+		pop_coins()
 	last_coins = game.data.coins
-	money.text = digits(game.data.coins)
 	if last_tickets >= 0 and game.data.tickets > last_tickets:
 		pop_widget(ticket_panel)
 	last_tickets = game.data.tickets
@@ -643,11 +1112,19 @@ func update_live() -> void:
 		gacha_rail_dot.visible = game.data.tickets > 0 and game.data.story_step >= 1
 		gacha_rail_dot_lbl.text = str(mini(99, game.data.tickets))
 	if is_instance_valid(room_pill_label) and game.current_room >= 0:
+		room_pill_label.text = game.ROOM_NAMES[game.current_room]
 		var tod: String = str(game.visual_atmosphere().label)
-		room_pill_label.text = game.ROOM_NAMES[game.current_room] if tod == "Day" else "%s · %s" % [game.ROOM_NAMES[game.current_room], tod]
+		if tod != sign_time:
+			sign_time = tod
+			sign_crest.queue_redraw()
+		sign_crest.tooltip_text = tod
 	if is_instance_valid(income_rate_label):
 		# The moon tracks the simulated clock (the Night Owl window), not the lighting look.
-		income_rate_label.text = ("☽ +%d C/min" if game.is_sim_midnight() else "+%d C/min") % game.idle_rate_per_min()
+		var night: bool = game.is_sim_midnight()
+		income_rate_label.text = ("☽ +%d C/min" if night else "+%d C/min") % game.idle_rate_per_min()
+		if night != rate_night:
+			rate_night = night
+			style_rate_tag()
 	if is_instance_valid(rush_rail_ring):
 		rush_rail_ring.queue_redraw()
 		var rush_ready: bool = game.rush_charge >= game.RUSH_GOAL and game.fever <= 0.0
@@ -657,7 +1134,9 @@ func update_live() -> void:
 		promo_rail_lbl.text = "Promo" if game.promo_wait <= 0.0 else ("%ds" % ceili(game.promo_wait))
 		promo_rail_btn.modulate.a = 1.0 if game.promo_wait <= 0.0 else 0.72
 	update_event_pill()
-	fever.get_parent().visible = game.fever > 0
+	var fever_back: Control = fever.get_parent()
+	fever_back.visible = game.fever > 0
+	fever_back.queue_redraw()
 	fever.text = "2× FEVER  ·  %ds" % ceili(game.fever)
 	update_dock_dots()
 	for check in checks:
@@ -799,18 +1278,7 @@ func update_quest() -> void:
 		quest_text.text = game.story.caption()
 		quest_badge.text = "CLAIM +%d C" % game.story.QUESTS[step][1] if ready else "Guide  ›"
 	quest.tooltip_text = "%s  ·  %s" % [quest_text.text, quest_badge.text]
-	if ready != quest_ready:
-		quest_ready = ready
-		var fill := gold if ready else surface
-		for mode in ["normal", "hover", "pressed"]:
-			var color := fill.lightened(0.10) if mode == "hover" else (fill.darkened(0.06) if mode == "pressed" else fill)
-			quest.add_theme_stylebox_override(mode, cozy_box(color, 32, Color.TRANSPARENT, 6))
-		if is_instance_valid(quest_check_badge):
-			var badge_fill := Color("#00C48C") if ready else tile
-			quest_check_badge.add_theme_stylebox_override("panel", cozy_box(badge_fill, 23, Color.TRANSPARENT, 3))
-			var lbl: Label = quest_check_badge.get_child(0)
-			lbl.text = "✓" if ready else "★"
-			lbl.add_theme_color_override("font_color", Color.WHITE if ready else ink)
+	if ready != quest_ready: style_quest(ready)
 
 func story_journal(focus_reset := false) -> void:
 	game.cancel_gesture()
@@ -871,12 +1339,14 @@ func show_dialogue(heading: String, lines: Array, done: Callable) -> void:
 	dialogue_done = done
 	dialogue_index = 0
 	dialogue_shade = shade(0.31, func(): pass)
-	dialogue_card = panel(dialogue_shade, Rect2(0, 0, 988, 423), surface, 42)
+	dialogue_card = frame_card(dialogue_shade, Rect2(0, 0, 988, 423), 44)
 	dialogue_card.mouse_filter = Control.MOUSE_FILTER_STOP
-	S.label(dialogue_card, heading, Rect2(33, 24, 919, 46), 26, muted)
-	panel(dialogue_card, Rect2(28, 87, 215, 293), tile, 31)
-	dialogue_portrait = S.icon(dialogue_card, null, Rect2(37, 100, 197, 269))
-	dialogue_speaker = S.label(dialogue_card, "", Rect2(269, 85, 678, 63), 40, ink)
+	header_band(dialogue_card, 62.0, page_tints[1], 31.0, 11.0)
+	S.inked(S.label(dialogue_card, heading, Rect2(36, 16, 916, 56), 25, ink), 25, ink.lerp(wood_lo, 0.25), 0.65)
+	well(dialogue_card, Rect2(28, 92, 215, 296), 30)
+	dialogue_portrait = S.icon(dialogue_card, null, Rect2(40, 104, 191, 264))
+	dialogue_speaker = S.label(dialogue_card, "", Rect2(269, 90, 678, 60), 40, ink)
+	S.inked(dialogue_speaker, 40, ink, 0.8)
 	dialogue_body = S.label(dialogue_card, "", Rect2(269, 159, 677, 148), 32, ink)
 	dialogue_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dialogue_body.max_lines_visible = 3
@@ -929,17 +1399,18 @@ func open_page(index: int, note := "") -> void:
 	page = index
 	game.merge_selection = -1
 	curtain = shade(0.50, close_page)
-	pane = panel(curtain, Rect2(0, 0, 1040, 1328), surface, 40)
+	pane = frame_card(curtain, Rect2(0, 0, 1040, 1328), 44)
 	pane.mouse_filter = Control.MOUSE_FILTER_STOP
-	S.label(pane, KICKERS[index], Rect2(41, 18, 759, 50), 25, muted)
-	S.label(pane, HEADERS[index], Rect2(40, 67, 759, 84), 55, ink)
-	button(pane, "Close", Rect2(847, 49, 158, 81), tile, close_page, 27)
+	header_band(pane, 142.0, page_tints[index], 31.0)
+	S.inked(S.label(pane, KICKERS[index], Rect2(42, 22, 759, 44), 23, ink), 23, ink.lerp(wood_lo, 0.20), 0.7)
+	S.outlined(S.label(pane, HEADERS[index], Rect2(40, 60, 790, 84), 52, cream), 52, cream, bark, 10, 0.8)
+	button(pane, "Close", Rect2(852, 46, 152, 82), coral.lerp(a_coral, 0.30), close_page, 27)
 	scroll = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	var from_y := 167
+	var from_y := 182
 	if not note.is_empty():
-		S.label(pane, note, Rect2(42, 142, 932, 64), 31, ink)
-		from_y = 215
+		S.inked(S.label(pane, note, Rect2(42, 172, 932, 58), 30, ink), 30, ink, 0.6)
+		from_y = 236
 	var bottom := 1140 if page == 4 else 1291
 	S.place(pane, scroll, Rect2(34, from_y, 972, bottom - from_y))
 	list = VBoxContainer.new()
@@ -987,7 +1458,9 @@ func rebuild() -> void:
 
 func row(height: int) -> Panel:
 	var item := Panel.new()
-	item.add_theme_stylebox_override("panel", box(tile, 21, edge))
+	var paper := S.flat(tile, 22.0, edge.lerp(wood, 0.34), 3)
+	paper.border_width_bottom = 6
+	item.add_theme_stylebox_override("panel", paper)
 	item.custom_minimum_size.y = height
 	item.mouse_filter = Control.MOUSE_FILTER_PASS
 	list.add_child(item)
@@ -1107,11 +1580,12 @@ func dialog(title: String, height: int, show_close := true) -> Panel:
 	sub = shade(0.66, func():
 		if not resume_modal: dismiss_sub()
 	)
-	sub_card = panel(sub, Rect2(0, 0, 952, height), surface, 38)
+	sub_card = frame_card(sub, Rect2(0, 0, 952, height), 42)
 	sub_card.mouse_filter = Control.MOUSE_FILTER_STOP
-	S.label(sub_card, title, Rect2(35, 17, 693, 77), 38, ink)
+	header_band(sub_card, 78.0, page_tints[5], 29.0, 9.0)
+	S.outlined(S.label(sub_card, title, Rect2(36, 14, 720, 76), 37, cream), 37, cream, bark, 8, 0.8)
 	if show_close:
-		button(sub_card, "Close", Rect2(779, 24, 138, 68), deep, close_sub, 26)
+		button(sub_card, "Close", Rect2(784, 20, 138, 64), coral.lerp(a_coral, 0.30), close_sub, 25)
 	layout()
 	return sub_card
 
@@ -1179,7 +1653,14 @@ func field(card: Panel, prompt: String, y: int, limit: int) -> LineEdit:
 	f.placeholder_text = prompt
 	f.max_length = limit
 	f.add_theme_font_size_override("font_size", 31)
-	f.add_theme_stylebox_override("normal", box(deep, 16))
+	var slot := S.flat(surface.lerp(edge, 0.50), 18.0, edge.lerp(wood_lo, 0.45), 3)
+	slot.border_width_top = 6
+	slot.content_margin_left = 20
+	slot.content_margin_right = 20
+	f.add_theme_stylebox_override("normal", slot)
+	var lit: StyleBoxFlat = slot.duplicate()
+	lit.border_color = a_mint.darkened(0.12)
+	f.add_theme_stylebox_override("focus", lit)
 	S.place(card, f, Rect2(34, y, 883, 79))
 	return f
 
@@ -1269,14 +1750,13 @@ func toast(title: String, body: String, priority := false) -> void:
 	var upper := title.to_upper()
 	var is_gold := upper.contains("NEW REGULAR") or upper.contains("MEMENTO") or upper.contains("FEVER") or upper.contains("RUSH") or upper.contains("DAILY") or upper.contains("DELIVERY")
 	var is_mint := upper.contains("QUEST") or upper.contains("RECIPE") or upper.contains("FIXTURE") or upper.contains("CREW") or upper.contains("TRAINING")
-	var accent := gold.lerp(game.theme_pack.color("accent_gold"), 0.62) if is_gold else (mint.lerp(game.theme_pack.color("accent_mint"), 0.55) if is_mint else gold)
-	var card_fill := surface.lerp(gold, 0.24) if is_gold else (surface.lerp(mint, 0.22) if is_mint else surface)
+	var accent := a_gold.lerp(surface, 0.14) if is_gold else (a_mint.lerp(surface, 0.24) if is_mint else a_gold.lerp(surface, 0.34))
+	var card_fill := surface.lerp(a_gold, 0.12) if is_gold else (surface.lerp(a_mint, 0.10) if is_mint else surface)
 
 	toast_card = Panel.new()
 	toast_card.mouse_filter = Control.MOUSE_FILTER_STOP
-	toast_card.position = Vector2(0, -190)
-	toast_card.size = Vector2(940, 146)
-	toast_card.add_theme_stylebox_override("panel", cozy_box(card_fill, 44, Color.TRANSPARENT, 9))
+	toast_card.size = Vector2(736, 178)
+	toast_card.add_theme_stylebox_override("panel", oak_frame(card_fill, 40.0, 9.0, 7.0))
 	toast_card.z_index = 40
 	toast_card.gui_input.connect(func(event):
 		if event is InputEventMouseButton and event.pressed:
@@ -1284,58 +1764,89 @@ func toast(title: String, body: String, priority := false) -> void:
 	)
 	add_child(toast_card)
 
-	# Decorative sparkle stars around the celebration banner
+	# Twinkles around the celebration banner.
 	var sparkles := Control.new()
 	sparkles.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	S.place(toast_card, sparkles, Rect2(-24, -24, 988, 194))
+	S.place(toast_card, sparkles, Rect2(-24, -24, 784, 226))
 	sparkles.draw.connect(func():
-		var star_col: Color = game.theme_pack.color("accent_gold") if is_gold else game.theme_pack.color("accent_mint")
-		for pt: Array in [[Vector2(936, 26), 13.0], [Vector2(954, 62), 8.0], [Vector2(920, 152), 10.0], [Vector2(18, 152), 9.0]]:
-			var p: Vector2 = pt[0]
-			var r: float = pt[1]
-			var poly := PackedVector2Array([
-				p + Vector2(0, -r), p + Vector2(r * 0.3, -r * 0.3), p + Vector2(r, 0),
-				p + Vector2(r * 0.3, r * 0.3), p + Vector2(0, r), p + Vector2(-r * 0.3, r * 0.3),
-				p + Vector2(-r, 0), p + Vector2(-r * 0.3, -r * 0.3)
-			])
-			sparkles.draw_colored_polygon(poly, star_col)
+		var star_col: Color = (a_gold if is_gold else a_mint).lerp(Color.WHITE, 0.55)
+		for pt: Array in [[Vector2(744, 34), 17.0], [Vector2(764, 80), 10.0], [Vector2(728, 196), 13.0], [Vector2(34, 198), 11.0]]:
+			S.sparkle(sparkles, pt[0], pt[1], star_col, bark, 2.4)
 	)
 
-	# Oversized overlapping left medallion badge with glow ring
-	var badge := Panel.new()
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.position = Vector2(-14, 18)
-	badge.size = Vector2(106, 106)
-	badge.add_theme_stylebox_override("panel", cozy_box(accent, 53, Color.TRANSPARENT, 6))
-	toast_card.add_child(badge)
-	if is_gold or is_mint:
-		var glyph := S.label(badge, "★" if is_gold else "✓", Rect2(0, -4, 106, 106), 52, ink)
-		glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	else:
-		S.icon(badge, game.theme_pack.texture("ui/coin_icon.png"), Rect2(16, 16, 74, 74))
-
-	toast_header = S.label(toast_card, title, Rect2(114, 12, 796, 48), 37, ink)
+	# Ribbon header sized to its title, riding the top rim of the card.
+	var title_size := 33
+	var title_width: float = S.font(0.75).get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x
+	if title_width > 548.0:
+		title_size = maxi(24, floori(33.0 * 548.0 / title_width))
+		title_width = S.font(0.75).get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x
+	var ribbon_width := clampf(title_width + 100.0, 300.0, 660.0)
+	var ribbon := Control.new()
+	ribbon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	S.place(toast_card, ribbon, Rect2(maxf(70.0, (736.0 - ribbon_width) * 0.5 + 20.0), -24, ribbon_width, 70))
+	ribbon.draw.connect(func():
+		for side: float in [0.0, 1.0]:
+			var x := lerpf(4.0, ribbon_width - 4.0, side)
+			var out := -1.0 if side == 0.0 else 1.0
+			var tail_shape := PackedVector2Array([
+				Vector2(x - out * 22.0, 14), Vector2(x + out * 16.0, 14), Vector2(x + out * 5.0, 38),
+				Vector2(x + out * 16.0, 62), Vector2(x - out * 22.0, 62)
+			])
+			S.shape(ribbon, tail_shape, accent.darkened(0.26), bark, 3.0)
+		ribbon.draw_style_box(S.cushion(accent, 16.0, bark, 6.0, 0.36, 0.0, 0.24), Rect2(8, 0, ribbon_width - 16.0, 62))
+	)
+	toast_header = S.label(ribbon, title, Rect2(24, 2, ribbon_width - 48.0, 52), title_size, cream)
+	toast_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	toast_header.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	toast_body = S.label(toast_card, body, Rect2(114, 60, 796, 72), 27, muted)
+	S.outlined(toast_header, title_size, cream, bark, 8)
+
+	# Enamel medallion popping past the left rim.
+	var badge := Control.new()
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	S.place(toast_card, badge, Rect2(-28, 26, 128, 128))
+	badge.draw.connect(func():
+		paint_pin(badge, Vector2(64, 62), 56.0, accent, Callable())
+		var mid := Vector2(64, 59)
+		if is_gold:
+			S.star(badge, mid + Vector2(0, 5), 27.0, accent.darkened(0.34), bark, 3.0)
+			S.star(badge, mid + Vector2(0, 1), 27.0, cream, bark, 3.0)
+		elif is_mint:
+			var tick := PackedVector2Array([mid + Vector2(-17, 1), mid + Vector2(-5, 13), mid + Vector2(18, -13)])
+			S.stroke(badge, tick, bark, 15.0)
+			S.stroke(badge, tick, Color.WHITE, 9.0)
+		else:
+			var coin: Texture2D = game.theme_pack.texture("ui/coin_icon.png")
+			if coin != null: badge.draw_texture_rect(coin, Rect2(mid - Vector2(34, 34), Vector2(68, 68)), false)
+		S.crescent(badge, mid, 39.0, 0.32, -PI * 0.90, -PI * 0.30)
+	)
+
+	toast_body = S.label(toast_card, body, Rect2(114, 48, 598, 108), 26, ink)
+	S.inked(toast_body, 26, ink.lerp(wood_lo, 0.18), 0.5)
 	toast_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	toast_body.max_lines_visible = 2
+	toast_body.max_lines_visible = 3
 	toast_body.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	layout()
 
-	# Dramatic springy entrance + badge pop + comfortable 4.2s reading hold
+	# Springy entrance in the gap between the two pin rails and below the currency row,
+	# so the coin roll-up stays in view and no HUD button is covered while it holds.
 	toast_card.pivot_offset = toast_card.size * 0.5
 	toast_card.scale = Vector2(0.72, 0.72)
 	badge.pivot_offset = badge.size * 0.5
 	badge.scale = Vector2(0.5, 0.5)
-	var target_y := top.position.y + 114.0
+	var target_y := top.position.y + 246.0
+	# It drops in from just above its resting place, never across the currency header.
+	toast_card.position.y = target_y - 64.0
+	toast_card.modulate.a = 0.0
 	toast_anim = create_tween()
 	toast_anim.set_parallel(true)
+	toast_anim.tween_property(toast_card, "modulate:a", 1.0, 0.14)
 	toast_anim.tween_property(toast_card, "position:y", target_y, 0.38).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	toast_anim.tween_property(toast_card, "scale", Vector2.ONE, 0.34).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	toast_anim.tween_property(badge, "scale", Vector2.ONE, 0.44).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 	toast_anim.chain().tween_interval(4.2)
-	toast_anim.chain().set_parallel(true)
-	toast_anim.tween_property(toast_card, "position:y", target_y - 34.0, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	# chain() must sit on the tweener itself: a following set_parallel(true) would cancel it
+	# and start the exit during the hold.
+	toast_anim.chain().tween_property(toast_card, "position:y", target_y - 34.0, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	toast_anim.tween_property(toast_card, "modulate:a", 0.0, 0.32)
 	toast_anim.chain().tween_callback(func():
 		toast_priority_active = false
@@ -1378,7 +1889,7 @@ func theme_page() -> void:
 		var status := button(card, "Active" if active else ("Use theme" if available else "Coming Soon"),
 			Rect2(245, 146, 262, 69), mint if active or available else deep, game.select_theme.bind(entry[0]))
 		status.disabled = active or not available
-		if active: status.add_theme_stylebox_override("disabled", box(mint, 25))
+		if active: status.add_theme_stylebox_override("disabled", pillow(mint, 26.0, 4.0))
 	var note := row(100)
 	S.label(note, "Themes change the look, not your shop progress.", Rect2(23, 12, 908, 75), 28, muted)
 
@@ -1461,7 +1972,7 @@ func book_page() -> void:
 			refresh_page()
 		, 21)
 		b.disabled = active
-		if active: b.add_theme_stylebox_override("disabled", box(mint, 22))
+		if active: b.add_theme_stylebox_override("disabled", pillow(mint, 26.0, 4.0))
 	if book_tab == 0:
 		codex_tab()
 	elif book_tab == 1:

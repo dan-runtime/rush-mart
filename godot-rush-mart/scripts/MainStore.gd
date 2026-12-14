@@ -14,6 +14,11 @@ const Events := preload("res://scripts/EventsManager.gd")
 const SideQuests := preload("res://scripts/SideQuestManager.gd")
 const Calendar := preload("res://scripts/CalendarExporter.gd")
 const LIGHTING_MODES := ["Live 24/7", "Daylight", "Sunset", "Midnight"]
+const QUEUE_SLOTS := ["being_served", "queue_one", "queue_two"]
+const SUNSET_WASH := Color("#FFA04D")
+const MIDNIGHT_WASH := Color("#242B61")
+const MIDNIGHT_LEVEL := 0.35
+const PHASE_SECONDS := 180.0
 const NIGHT_OWLS := ["taxi_uncle", "night_nurse", "med_student", "freelance_coder", "food_critic"]
 const ROOM_NAMES := ["Street", "Main Mart", "Ramen", "Backroom"]
 const DECOR := [
@@ -67,7 +72,15 @@ var codex := Codex.new(self)
 var gacha := Gacha.new(self)
 var events := Events.new(self)
 var side_quests := SideQuests.new(self)
-var clock_phase := 0.12 # 0.0..1.0 continuous 24/7 cycle
+## 0.0..1.0 store clock. It always advances and is saved as data.sim_phase; every
+## gameplay rule reads it through is_sim_midnight(). data.lighting_mode only
+## chooses what visual_atmosphere() paints.
+var simulation_phase := 0.12
+var lit_sunset := 0.0
+var lit_night := 0.0
+## Bumped by reset_save(). Delayed callbacks compare against the value they
+## captured, so nothing scheduled before a reset can touch the fresh game.
+var session_generation := 0
 var promo_wait := 0.0
 var tip_coins: Array[Sprite2D] = []
 var heartbeat := 0.0
@@ -114,10 +127,13 @@ var merge_selection := -1
 @onready var camera: Camera2D = $Camera2D
 
 func _ready() -> void:
-	if not theme_pack.activate(Themes.DEFAULT):
+	var preferred := theme_pack.load_pref()
+	if not (preferred != "" and theme_pack.available(preferred) and theme_pack.activate(preferred)) and not theme_pack.activate(Themes.DEFAULT):
 		push_error("The default theme is unavailable.")
 		set_process(false)
 		return
+	simulation_phase = data.sim_phase
+	snap_lighting()
 	sfx.set_enabled(data.sound_enabled)
 	add_child(sfx)
 	for id: String in Themes.IDS:
@@ -191,6 +207,7 @@ func reset_save() -> bool:
 	var fresh := Save.new(false, data.path)
 	fresh.persist = data.persist
 	data = fresh
+	session_generation += 1
 
 	hud.close_page()
 	hud.clear_toast()
@@ -203,6 +220,8 @@ func reset_save() -> bool:
 	browsing.clear()
 	shopper = null
 	reserved_stock = [0, 0, 0, 0, 0, 0, 0, 0]
+	# Clear live events first: apply_theme() rebuilds Mochi's FEVER READY! tag from them.
+	events.reset()
 	for stage in rooms:
 		stage.clear(stage.actors)
 		stage.apply_theme()
@@ -221,7 +240,8 @@ func reset_save() -> bool:
 	cat_wait = 0.0
 	vending_wait = 0.0
 	promo_wait = 0.0
-	clock_phase = 0.12
+	simulation_phase = data.sim_phase
+	snap_lighting()
 	hud_wait = 0.0
 	elapsed = 0.0
 	heartbeat = 0.0
@@ -229,7 +249,6 @@ func reset_save() -> bool:
 	notice_stamp = ""
 	sfx.set_enabled(data.sound_enabled)
 	sfx.set_fever_tempo(false)
-	events.reset()
 	visit(1)
 	update_stock()
 	story.resume()
@@ -434,7 +453,9 @@ func drop_tip(at: Vector2) -> void:
 	var glow := coin.create_tween().set_loops()
 	glow.tween_property(coin, "self_modulate", Color(1.25, 1.16, 0.85), 0.58)
 	glow.tween_property(coin, "self_modulate", Color.WHITE, 0.58)
+	var gen := session_generation
 	await get_tree().create_timer(28.0).timeout
+	if gen != session_generation: return
 	if is_instance_valid(coin):
 		tip_coins.erase(coin)
 		coin.queue_free()
@@ -469,11 +490,15 @@ func _process(delta: float) -> void:
 	cat_wait = maxf(0, cat_wait - delta)
 	vending_wait = maxf(0, vending_wait - delta)
 	promo_wait = maxf(0, promo_wait - delta)
-	if data.lighting_mode == 0:
-		clock_phase = fmod(clock_phase + delta / 180.0, 1.0)
+	simulation_phase = fposmod(simulation_phase + delta / PHASE_SECONDS, 1.0)
+	data.sim_phase = simulation_phase
+	var lit := phase_levels(visual_phase())
+	var ease_light := 1.0 - exp(-2.2 * delta)
+	lit_sunset = lerpf(lit_sunset, float(lit.sunset), ease_light)
+	lit_night = lerpf(lit_night, float(lit.night), ease_light)
 	spawn_wait -= delta
 	var max_browsers := 2 if data.decor.count(true) >= 3 else 1
-	if browsing.size() < max_browsers and (line.size() + browsing.size()) < 4 and spawn_wait <= 0:
+	if browsing.size() < max_browsers and has_queue_room() and spawn_wait <= 0:
 		spawn_shopper()
 	if data.staff[0] > 0 and not hud.resume_modal and not line.is_empty() and line[0].at_register:
 		scan_wait += delta
@@ -501,23 +526,39 @@ func entrance() -> Vector2:
 	var door := rooms[1].doorway("automatic_entrance")
 	return Vector2(door.get_center().x, door.end.y - 24)
 
-func spawn_shopper() -> void:
+func has_queue_room() -> bool:
+	return line.size() + browsing.size() < QUEUE_SLOTS.size()
+
+func unreserved_stations() -> Array[int]:
+	var open_stations: Array[int] = []
+	for station: int in rooms[1].shelves:
+		if int(data.stock[station]) - int(reserved_stock[station]) > 0: open_stations.append(station)
+	return open_stations
+
+## Returns the new shopper, or null when the queue is full or every stocked item
+## is already reserved. VIP status is decided here and never changed afterwards.
+func spawn_shopper(force_vip := false) -> Customer:
+	if not has_queue_room(): return null
 	var stage := rooms[1]
-	var in_stock := stage.shelves.keys().filter(func(i): return (data.stock[i] - reserved_stock[i]) > 0)
+	var in_stock := unreserved_stations()
 	if in_stock.is_empty():
 		spawn_wait = 1.0
-		return
+		return null
 	var reg: Dictionary = codex.pick_visitor()
-	var fav_item: Dictionary = menu.item_by_id(str(reg.fav))
-	var fav_station: int = int(fav_item.station)
-	var index: int = fav_station if fav_station in in_stock else int(in_stock.pick_random())
-	var menu_item: Dictionary = menu.item_for_station(index)
+	var fav_id := str(reg.fav)
+	var index: int = menu.serving_station(fav_id, in_stock)
+	var menu_item: Dictionary
+	if index >= 0:
+		menu_item = menu.item_by_id(fav_id)
+	else:
+		index = in_stock.pick_random()
+		menu_item = menu.item_for_station(index)
 	var c := Customer.new()
 	stage.actors.add_child(c)
 	c.station = index
 	c.menu_item_id = menu_item.id
-	c.is_fav_order = (menu_item.id == str(reg.fav))
-	var premium: bool = randf() < (0.62 if fever > 0 else 0.12) or str(reg.sprite) == "customer_vip"
+	c.is_fav_order = (menu_item.id == fav_id)
+	var premium: bool = force_vip or randf() < (0.62 if fever > 0 else 0.12) or str(reg.sprite) == "customer_vip"
 	var key := "customer_vip" if premium and str(reg.sprite) == "customer_vip" else str(reg.sprite)
 	c.setup(theme_pack, key, menu_item.icon, premium, randf() < 0.4, reg)
 	c.speed = (405.0 if fever > 0 else 335.0) * gacha.speed_multiplier()
@@ -534,11 +575,16 @@ func spawn_shopper() -> void:
 		6: browse = stage.anchor("browsing_freezer", browse)
 	var lane := Vector2(stage.anchor("snack_aisle").x + 222, c.position.y)
 	var turn := Vector2(lane.x, browse.y)
+	var gen := session_generation
 	c.walk([lane, turn, browse], func():
+		if gen != session_generation: return
 		c.bubble.show()
 		if randf() < 0.38: c.say(STOCK_KEYS[index])
 		await get_tree().create_timer(0.8).timeout
-		while suspended and is_instance_valid(c) and c.is_inside_tree(): await get_tree().process_frame
+		if gen != session_generation: return
+		while suspended and is_instance_valid(c) and c.is_inside_tree():
+			await get_tree().process_frame
+			if gen != session_generation: return
 		if not is_instance_valid(c) or not c.is_inside_tree():
 			reserved_stock[index] = maxi(0, reserved_stock[index] - 1)
 			browsing.erase(c)
@@ -547,6 +593,7 @@ func spawn_shopper() -> void:
 		update_stock()
 		c.bubble.hide()
 		c.walk([turn, lane], func():
+			if gen != session_generation: return
 			browsing.erase(c)
 			if shopper == c: shopper = browsing.back() if not browsing.is_empty() else null
 			line.append(c)
@@ -554,14 +601,15 @@ func spawn_shopper() -> void:
 			spawn_wait = (0.15 if fever > 0 else maxf(0.25, 1.8 - 0.50 * data.staff[3])) * gacha.spawn_multiplier()
 		)
 	)
+	return c
 
 func align_line() -> void:
-	var queue_slots := ["being_served", "queue_one", "queue_two"]
-	for i in line.size():
+	# Only QUEUE_SLOTS positions exist, so never index past them.
+	for i in mini(line.size(), QUEUE_SLOTS.size()):
 		var c := line[i]
 		c.at_register = false
 		c.bubble.hide()
-		var target := rooms[1].anchor(queue_slots[i])
+		var target := rooms[1].anchor(QUEUE_SLOTS[i])
 		var route: Array = [target]
 		if c.position.x < target.x - 160.0:
 			route.push_front(Vector2(target.x - 84.0, c.position.y))
@@ -570,25 +618,48 @@ func align_line() -> void:
 			c.show_checkout(c.at_register)
 		)
 
+func night_owl_bonus(regular_id: String) -> bool:
+	return is_sim_midnight() and regular_id in NIGHT_OWLS
+
+## Coins one checkout pays right now. Midnight rules read the simulated clock only.
+func checkout_pay(c: Customer) -> int:
+	var base_price: int = menu.sale_price(c.menu_item_id) if c.menu_item_id != "" else (50 + c.station * 6)
+	var raw_pay: float = float((base_price + data.staff[0] * 4) * (2 if c.vip else 1) * (2 if fever > 0 else 1) + (maxi(1, combo) - 1) * 5)
+	if c.is_fav_order:
+		raw_pay *= 1.20
+	var pay: int = roundi(raw_pay * codex.coin_multiplier() * gacha.coin_bonus_multiplier() * side_quests.checkout_multiplier())
+	if night_owl_bonus(c.regular_id):
+		pay = roundi(float(pay) * 1.15)
+	return pay
+
 func scan() -> void:
 	if line.is_empty() or not line[0].at_register: return
 	var c: Customer = line.pop_front()
-	# Atomically deduct shelf stock at checkout so reloading mid-queue never loses inventory
-	reserved_stock[c.station] = maxi(0, reserved_stock[c.station] - 1)
-	if data.stock[c.station] > 0:
-		data.stock[c.station] -= 1
+	var station := c.station
+	scan_wait = 0
+	c.bubble.hide()
+	c.at_register = false
+	var exit := entrance()
+	var way_out: Array = [Vector2(c.position.x, exit.y + 105.0), Vector2(exit.x, exit.y + 105.0), exit]
+	# Stock leaves the shelf at checkout, and only if it is really there:
+	# 0 <= reserved_stock[i] <= stock[i] <= capacity() holds after every scan.
+	var has_item: bool = int(data.stock[station]) > 0
+	if has_item: data.stock[station] -= 1
+	reserved_stock[station] = clampi(int(reserved_stock[station]) - 1, 0, int(data.stock[station]))
 	update_stock()
+	if not has_item:
+		rooms[1].popup(c.position - Vector2(0, 230), "Sold out!  Restock shelves")
+		c.walk(way_out, c.queue_free)
+		align_line()
+		commit()
+		return
 	combo = mini(9, combo + 1)
 	combo_wait = 28.0
-	var base_price: int = menu.sale_price(c.menu_item_id) if c.menu_item_id != "" else (50 + c.station * 6)
-	var raw_pay: float = float((base_price + data.staff[0] * 4) * (2 if c.vip else 1) * (2 if fever > 0 else 1) + (combo - 1) * 5)
-	if c.is_fav_order:
-		raw_pay *= 1.20
-	var pay: int = roundi(raw_pay * codex.coin_multiplier() * gacha.coin_bonus_multiplier() * side_quests.coin_multiplier())
-	var night_bonus: bool = bool(time_atmosphere().is_midnight) and c.regular_id in NIGHT_OWLS
-	if night_bonus:
-		pay = roundi(float(pay) * 1.15)
+	var pay := checkout_pay(c)
+	var night_bonus := night_owl_bonus(c.regular_id)
 	data.customers_served += 1
+	side_quests.note_event("serve")
+	if c.is_fav_order: side_quests.note_event("favorite")
 	if c.menu_item_id == "hot_coffee" and menu.stars("hot_coffee") >= 2:
 		data.coffees_2star_served += 1
 	if fever <= 0.0:
@@ -599,15 +670,13 @@ func scan() -> void:
 		# Drop tips in open floor area beside/above the register, well clear of bottom Quest Strip!
 		var landing := Vector2(randf_range(530.0, 650.0), randf_range(1335.0, 1410.0))
 		drop_tip(landing)
-	scan_wait = 0
-	c.bubble.hide()
-	c.at_register = false
 	rooms[1].celebrate_checkout(c.position, c.is_fav_order)
-	var suffix := "  ♥" if c.is_fav_order else ("  ☽" if night_bonus else "")
-	rooms[1].popup(c.position - Vector2(0, 230), "*BEEP!*   +%d C%s" % [pay, suffix])
+	var suffix := ""
+	if c.is_fav_order: suffix += " ♥"
+	if night_bonus: suffix += " ☽"
+	rooms[1].popup(c.position - Vector2(0, 230), "*BEEP!*   +%d C%s" % [pay, " " + suffix if suffix != "" else ""])
 	if combo > 1: rooms[1].popup(c.position - Vector2(0, 299), "Rush Combo  ×%d" % combo)
-	var exit := entrance()
-	c.walk([Vector2(c.position.x, exit.y + 105.0), Vector2(exit.x, exit.y + 105.0), exit], c.queue_free)
+	c.walk(way_out, c.queue_free)
 	align_line()
 	data.coins += pay
 	commit("scan")
@@ -699,21 +768,27 @@ func trigger_rush_boost() -> bool:
 	hud.toast("COZY RUSH 2×!", "20s of double checkout coins & super-fast shoppers!", true)
 	return true
 
+## Cooldown, promo count and the every-5th VIP wave are spent only when the
+## promo does something: a shopper walks in, or a full queue pays a promo tip.
 func street_promote() -> bool:
 	if promo_wait > 0.0: return false
-	promo_wait = 6.0
-	data.promos_used += 1
-	var vip_wave: bool = (data.promos_used % 5) == 0
+	var vip_wave: bool = (data.promos_used + 1) % 5 == 0
 	var ripple_at := entrance() if current_room == 1 else Vector2(540, 1180)
-	if current_room >= 0 and current_room < rooms.size():
-		rooms[current_room].promo_ripple(ripple_at)
-		rooms[current_room].popup(ripple_at - Vector2(0, 90), "VIP Wave Invited!" if vip_wave else "Come on in!")
-	if (line.size() + browsing.size()) < 4:
-		spawn_shopper()
-		if vip_wave and shopper != null:
-			shopper.vip = true
+	var stage: Stage = rooms[current_room] if current_room >= 0 and current_room < rooms.size() else null
+	var caption := ""
+	if has_queue_room():
+		if spawn_shopper(vip_wave) == null:
+			if stage != null: stage.popup(ripple_at - Vector2(0, 90), "Restock shelves first!")
+			return false
+		caption = "VIP Wave Invited!" if vip_wave else "Come on in!"
 	else:
 		data.coins += 20
+		caption = "+20 C Promo Tip!"
+	promo_wait = 6.0
+	data.promos_used += 1
+	if stage != null:
+		stage.promo_ripple(ripple_at)
+		stage.popup(ripple_at - Vector2(0, 90), caption)
 	commit("upgrade")
 	return true
 
@@ -721,31 +796,58 @@ func cycle_lighting_mode() -> void:
 	data.lighting_mode = (data.lighting_mode + 1) % LIGHTING_MODES.size()
 	commit("restock", true)
 
-func time_atmosphere() -> Dictionary:
-	var p := clock_phase
-	if data.lighting_mode == 1: p = 0.15 # Daylight
-	elif data.lighting_mode == 2: p = 0.52 # Golden Sunset
-	elif data.lighting_mode == 3: p = 0.82 # Cozy Midnight
-	# Smooth curve: 0.0..0.40 Day -> 0.40..0.64 Sunset -> 0.64..0.96 Midnight -> 0.96..1.0 Dawn
+func select_theme(id: String) -> bool:
+	if not theme_pack.activate(id): return false
+	theme_pack.save_pref()
+	return true
+
+## Sunset and night strength (0..1) for a clock phase:
+## 0.0..0.36 Day -> Sunset -> 0.58..0.96 Midnight -> Dawn.
+static func phase_levels(p: float) -> Dictionary:
 	var sunset := 0.0
 	var night := 0.0
-	var label := "Day"
 	if p >= 0.36 and p < 0.66:
 		sunset = sin(clampf((p - 0.36) / 0.30, 0.0, 1.0) * PI)
-		label = "Sunset"
 	if p >= 0.58 and p < 0.96:
 		night = sin(clampf((p - 0.58) / 0.38, 0.0, 1.0) * PI)
-		if night > 0.35: label = "Night"
+	return {"sunset": sunset, "night": night}
+
+## Gameplay midnight. Depends on simulation_phase alone, never on lighting_mode.
+func is_sim_midnight() -> bool:
+	return float(phase_levels(simulation_phase).night) > MIDNIGHT_LEVEL
+
+## The phase the screen shows: the live clock, or a fixed look chosen in Settings.
+func visual_phase() -> float:
+	match int(data.lighting_mode):
+		1: return 0.15 # Daylight
+		2: return 0.52 # Golden Sunset
+		3: return 0.82 # Cozy Midnight
+	return simulation_phase
+
+func snap_lighting() -> void:
+	var lit := phase_levels(visual_phase())
+	lit_sunset = float(lit.sunset)
+	lit_night = float(lit.night)
+
+## Presentation only. The label names the selected look; the wash follows eased
+## levels, so changing mode cross-fades and Sunset blends into Midnight.
+func visual_atmosphere() -> Dictionary:
+	var target := phase_levels(visual_phase())
+	var label := "Day"
+	if float(target.night) > MIDNIGHT_LEVEL: label = "Night"
+	elif float(target.sunset) > 0.0: label = "Sunset"
+	var sunset_alpha := lit_sunset * 0.18
+	var night_alpha := lit_night * 0.30
 	var wash := Color(0, 0, 0, 0)
-	if night >= sunset and night > 0.02:
-		wash = Color(0.14, 0.17, 0.38, night * 0.30)
-	elif sunset > 0.02:
-		wash = Color(1.0, 0.62, 0.30, sunset * 0.18)
-	return {"label": label, "wash": wash, "sunset": sunset, "night": night, "is_midnight": night > 0.35}
+	var total := sunset_alpha + night_alpha
+	if total > 0.004:
+		wash = SUNSET_WASH.lerp(MIDNIGHT_WASH, night_alpha / total)
+		wash.a = sunset_alpha + night_alpha - sunset_alpha * night_alpha
+	return {"label": label, "wash": theme_pack.capped_wash(wash), "sunset": lit_sunset, "night": lit_night}
 
 func export_calendar(tabs := []) -> Dictionary:
 	var target: Array = tabs if not tabs.is_empty() else data.expenses
-	var res: Dictionary = Calendar.export_tabs(target)
+	var res: Dictionary = Calendar.export_tabs(target, data.ics_include_details)
 	hud.toast("Stealth iPhone Alerts" if res.ok else "Export skipped", str(res.message), res.ok)
 	return res
 
@@ -852,16 +954,21 @@ func settle(tab: Dictionary) -> void:
 		data.coins += 200
 		data.crates += 2
 		data.tickets += 1
-		fever = 15.0
+		# Never shorten a longer Cozy Rush that is already running.
+		fever = maxf(fever, 15.0)
 		spawn_wait = 0
 		commit("fever", true)
 	else:
-		# Custom or extra tabs still settle cleanly with a modest tidy-up bonus
-		data.coins += 25
+		# Custom or extra tabs still settle and cheer; the +25 C tidy-up bonus is
+		# paid at most once per local calendar day.
+		var today := Events.today_key()
+		if data.last_custom_bonus_date != today:
+			data.last_custom_bonus_date = today
+			data.coins += 25
 		commit("upgrade", true)
 	story.cheer()
 
-func days_in_month(year: int, month: int) -> int:
+static func days_in_month(year: int, month: int) -> int:
 	if month == 2: return 29 if year % 4 == 0 and (year % 100 != 0 or year % 400 == 0) else 28
 	return 30 if month in [4, 6, 9, 11] else 31
 
@@ -903,4 +1010,5 @@ func commit(cue := "", refresh_page := false) -> void:
 	if cue != "" and data.sound_enabled: sfx.cue(cue)
 	data.save()
 	hud.update_live()
-	if refresh_page: hud.refresh_page()
+	# Requests cards show live progress, so keep that tab current while it is open.
+	if refresh_page or (hud.page == 5 and hud.book_tab == 2): hud.refresh_page()

@@ -643,10 +643,11 @@ func update_live() -> void:
 		gacha_rail_dot.visible = game.data.tickets > 0 and game.data.story_step >= 1
 		gacha_rail_dot_lbl.text = str(mini(99, game.data.tickets))
 	if is_instance_valid(room_pill_label) and game.current_room >= 0:
-		var tod: String = str(game.time_atmosphere().label)
+		var tod: String = str(game.visual_atmosphere().label)
 		room_pill_label.text = game.ROOM_NAMES[game.current_room] if tod == "Day" else "%s · %s" % [game.ROOM_NAMES[game.current_room], tod]
 	if is_instance_valid(income_rate_label):
-		income_rate_label.text = "+%d C/min" % game.idle_rate_per_min()
+		# The moon tracks the simulated clock (the Night Owl window), not the lighting look.
+		income_rate_label.text = ("☽ +%d C/min" if game.is_sim_midnight() else "+%d C/min") % game.idle_rate_per_min()
 	if is_instance_valid(rush_rail_ring):
 		rush_rail_ring.queue_redraw()
 		var rush_ready: bool = game.rush_charge >= game.RUSH_GOAL and game.fever <= 0.0
@@ -760,6 +761,11 @@ func tap_quest() -> void:
 		elif not sq.is_empty():
 			book_tab = 2
 			open_page(5)
+		elif game.side_quests.post_gold_ready():
+			game.side_quests.claim_post_gold()
+		elif game.side_quests.post_gold_unlocked():
+			book_tab = 2
+			open_page(5)
 		else:
 			story_journal()
 	elif game.story.ready(): game.story.claim()
@@ -778,6 +784,12 @@ func update_quest() -> void:
 			quest_meta.text = "REGULAR REQUEST  ·  %s" % str(sq.regular).to_upper()
 			quest_text.text = "%s (%d/%d)" % [str(sq.title), game.side_quests.progress(sq), int(sq.goal)]
 			quest_badge.text = "CLAIM +%d C" % int(sq.coins) if sq_ready else "Requests  ›"
+		elif game.side_quests.post_gold_unlocked():
+			var order: Dictionary = game.side_quests.post_gold_order()
+			ready = game.side_quests.post_gold_ready()
+			quest_meta.text = str(order.regular).to_upper()
+			quest_text.text = "%s (%d/%d)" % [str(order.title), game.side_quests.post_gold_progress(), int(order.goal)]
+			quest_badge.text = "CLAIM +%d C" % int(order.coins) if ready else "Requests  ›"
 		else:
 			quest_meta.text = "STORY & REQUESTS COMPLETE"
 			quest_text.text = game.story.caption()
@@ -1066,6 +1078,14 @@ func clipboard_page() -> void:
 	alert.disabled = game.data.expenses.is_empty()
 	var ics_btn := button(actions, "iPhone Alerts (.ics)", Rect2(592, 15, 336, 79), gold, func(): game.export_calendar(), 24)
 	ics_btn.disabled = game.data.expenses.is_empty()
+	var privacy := row(104)
+	var named: bool = game.data.ics_include_details
+	S.label(privacy, "Include tab names in .ics", Rect2(24, 12, 640, 42), 29, ink)
+	S.label(privacy, "Alerts show tab names and amounts" if named else "Alerts only say “Store Check-In #”", Rect2(24, 54, 640, 36), 22, muted)
+	button(privacy, "ON" if named else "OFF", Rect2(720, 18, 205, 68), mint if named else tile, func():
+		game.data.ics_include_details = not game.data.ics_include_details
+		game.commit("restock", true)
+	, 26)
 	if game.data.expenses.is_empty():
 		description(row(120), "No tabs yet. Add a tab to track a monthly due date.", 22, 896, 71, 28)
 	var ordered: Array = game.data.expenses.duplicate()
@@ -1224,8 +1244,13 @@ func preview(tab: Dictionary) -> void:
 	var notification := panel(sample, Rect2(34, 276, 754, 166), surface, 32)
 	S.icon(notification, game.theme_pack.texture("ui/clipboard_icon.png"), Rect2(24, 48, 66, 66))
 	S.label(notification, "RUSH MART 24/7  ·  STORE REMINDER", Rect2(107, 12, 618, 46), 22, ink)
-	S.label(notification, tab.title, Rect2(107, 56, 618, 52), 32, ink)
-	S.label(notification, "%s C  ·  Monthly due day %d" % [digits(tab.amount), tab.day], Rect2(107, 108, 618, 47), 27, ink)
+	# Mirror what the exported .ics alert will really say for the current privacy setting.
+	var named: bool = game.data.ics_include_details
+	var position_in_list: int = game.data.expenses.find(tab)
+	var headline: String = tab.title if named else "Store Check-In #%02d" % game.Calendar.check_in_number(tab, maxi(0, position_in_list))
+	var detail_line: String = "%s C  ·  Monthly due day %d" % [digits(tab.amount), tab.day] if named else game.Calendar.DISCREET_DESCRIPTION
+	S.label(notification, headline, Rect2(107, 56, 618, 52), 32, ink)
+	S.label(notification, detail_line, Rect2(107, 108, 618, 47), 25, ink)
 	S.label(card, "Preview only  ·  Private notes never appear here", Rect2(76, 615, 798, 48), 23, ink)
 
 func clear_toast() -> void:
@@ -1328,7 +1353,7 @@ func theme_page() -> void:
 	, 25)
 	var light_row := row(104)
 	S.label(light_row, "24/7 Store Lighting", Rect2(24, 14, 580, 42), 30, ink)
-	S.label(light_row, "Cycle Day → Sunset → Midnight Glow (+15% Night Owls!)", Rect2(24, 54, 620, 36), 21, muted)
+	S.label(light_row, "Looks only  ·  The ☽ store clock sets Night Owl +15%", Rect2(24, 54, 620, 36), 21, muted)
 	button(light_row, game.LIGHTING_MODES[game.data.lighting_mode], Rect2(660, 18, 270, 68),
 		gold, game.cycle_lighting_mode, 25)
 	var palettes := [
@@ -1351,7 +1376,7 @@ func theme_page() -> void:
 		S.label(card, entry[1], Rect2(245, 21, 676, 58), 41, ink)
 		description(card, entry[2], 87, 659, 55, 27).position.x = 245
 		var status := button(card, "Active" if active else ("Use theme" if available else "Coming Soon"),
-			Rect2(245, 146, 262, 69), mint if active or available else deep, game.theme_pack.activate.bind(entry[0]))
+			Rect2(245, 146, 262, 69), mint if active or available else deep, game.select_theme.bind(entry[0]))
 		status.disabled = active or not available
 		if active: status.add_theme_stylebox_override("disabled", box(mint, 25))
 	var note := row(100)
@@ -1448,9 +1473,8 @@ func book_page() -> void:
 
 func requests_tab() -> void:
 	var summary := row(84)
-	S.label(summary, "Regular Side-Quests: %d/%d  ·  Permanent +%d%% Coins" % [
-		game.side_quests.claimed_count(), game.side_quests.REQUESTS.size(),
-		roundi((game.side_quests.coin_multiplier() - 1.0) * 100.0)
+	S.label(summary, "Requests: %d/%d  ·  Checkout coins: %s" % [
+		game.side_quests.claimed_count(), game.side_quests.REQUESTS.size(), game.side_quests.summary_text()
 	], Rect2(22, 16, 908, 52), 25, ink)
 	for req: Dictionary in game.side_quests.REQUESTS:
 		var card := row(174)
@@ -1470,6 +1494,26 @@ func requests_tab() -> void:
 		var lbl := "Done ✓" if claimed else ("CLAIM!" if ready else "%d/%d" % [prog, goal])
 		var btn := button(card, lbl, Rect2(704, 42, 228, 88), gold if ready else tile, game.side_quests.claim.bind(str(req.id)), 26)
 		btn.disabled = not ready
+	# Renewable Neighborhood Requests: the next objective once all six are claimed.
+	var hood := row(174)
+	var hood_box := panel(hood, Rect2(18, 22, 114, 128), deep, 22)
+	S.icon(hood_box, game.theme_pack.texture("characters/customer_1.png"), Rect2(12, 10, 90, 108))
+	if not game.side_quests.post_gold_unlocked():
+		S.label(hood, "Neighborhood Requests", Rect2(148, 8, 780, 40), 30, muted)
+		description(hood, "Claim all 6 Regular Requests to unlock rotating neighborhood orders with Coin and Golden Ticket rewards.", 52, 770, 96, 23).position.x = 148
+		return
+	var order: Dictionary = game.side_quests.post_gold_order()
+	var done: int = game.side_quests.post_gold_progress()
+	var target: int = int(order.goal)
+	var order_ready: bool = game.side_quests.post_gold_ready()
+	S.label(hood, str(order.regular), Rect2(148, 8, 530, 40), 30, ink)
+	S.label(hood, str(order.title), Rect2(148, 48, 540, 36), 23, muted)
+	var hood_bar := panel(hood, Rect2(148, 90, 320, 18), deep, 9)
+	if done > 0:
+		panel(hood_bar, Rect2(0, 0, roundi(320.0 * float(done) / float(target)), 18), Color("#00C48C") if order_ready else game.theme_pack.color("accent_gold"), 9)
+	S.label(hood, "Renewable  (+%d C, +%d Golden Ticket)" % [int(order.coins), int(order.tickets)], Rect2(148, 116, 545, 42), 22, ink)
+	var claim_btn := button(hood, "CLAIM!" if order_ready else "%d/%d" % [done, target], Rect2(704, 42, 228, 88), gold if order_ready else tile, game.side_quests.claim_post_gold, 26)
+	claim_btn.disabled = not order_ready
 
 func codex_tab() -> void:
 	var summary := row(84)
@@ -1506,7 +1550,7 @@ func menu_tab() -> void:
 		var cost: int = game.menu.upgrade_cost(item.id)
 		var price: int = game.menu.sale_price(item.id)
 		var maxed: bool = st >= game.menu.MAX_STARS
-		var next_price: int = roundi(float(item.base_price) * (1.0 + 0.28 * float(mini(game.menu.MAX_STARS, st + 1) - 1)))
+		var next_price: int = game.menu.sale_price_at(item.id, st + 1)
 		var box_icon := panel(card, Rect2(18, 28, 104, 104), deep, 22)
 		S.icon(box_icon, game.theme_pack.texture("ui/" + item.icon + ".png"), Rect2(12, 12, 80, 80))
 		S.label(card, "%s  %s" % [item.name, game.menu.stars_text(st)], Rect2(142, 8, 548, 42), 28, ink)

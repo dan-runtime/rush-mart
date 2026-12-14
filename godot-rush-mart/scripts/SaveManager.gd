@@ -56,11 +56,40 @@ var promos_used := 0
 var side_quests_claimed: Array = []
 var lighting_mode := 0
 var monthly_tab_rewards := {}
+var tab_seq := 0
+var ics_include_details := false
+var sim_phase := 0.12
+var post_gold_count := 0
+var post_gold_progress := 0
+var last_custom_bonus_date := ""
 var persist := true
 var path := PATH
 
-func make_tab(title: String, amount: int, day: int, note: String, authored := false) -> Dictionary:
-	return {"title": title, "amount": amount, "day": day, "note": note, "settled": false, "settled_month": "", "notice": day, "authored": authored}
+func taken_uids(tabs: Array) -> Dictionary:
+	var taken := {}
+	for tab: Variant in tabs:
+		if tab is Dictionary and str(tab.get("uid", "")) != "": taken[str(tab.uid)] = true
+	return taken
+
+## Every Clipboard tab owns a persistent uid. The counter only moves forward, so
+## reordering, editing or deleting tabs never hands an old uid to another tab.
+func next_tab_uid(day: int, taken: Dictionary) -> String:
+	var uid := "tab_%d_%d" % [tab_seq, day]
+	tab_seq += 1
+	while taken.has(uid):
+		uid = "tab_%d_%d" % [tab_seq, day]
+		tab_seq += 1
+	return uid
+
+## The counter part of a "tab_<n>_<day>" uid, or -1 for any other shape.
+static func uid_number(uid: String) -> int:
+	var parts := uid.split("_")
+	if parts.size() == 3 and parts[0] == "tab" and parts[1].is_valid_int(): return maxi(-1, parts[1].to_int())
+	return -1
+
+func make_tab(title: String, amount: int, day: int, note: String, authored := false, uid := "") -> Dictionary:
+	if uid == "": uid = next_tab_uid(day, taken_uids(expenses))
+	return {"uid": uid, "title": title, "amount": amount, "day": day, "note": note, "settled": false, "settled_month": "", "notice": day, "authored": authored}
 
 func _init(load_disk := true, save_path := PATH) -> void:
 	persist = load_disk
@@ -125,6 +154,11 @@ func restore(data: Dictionary) -> void:
 	if data.get("side_quests_claimed") is Array: side_quests_claimed = data.side_quests_claimed
 	lighting_mode = clampi(int(data.get("lighting_mode", 0)), 0, 3)
 	if data.get("monthly_tab_rewards") is Dictionary: monthly_tab_rewards = data.monthly_tab_rewards
+	ics_include_details = bool(data.get("ics_include_details", false))
+	sim_phase = fposmod(float(data.get("sim_phase", sim_phase)), 1.0)
+	post_gold_count = maxi(0, int(data.get("post_gold_count", 0)))
+	post_gold_progress = maxi(0, int(data.get("post_gold_progress", 0)))
+	last_custom_bonus_date = str(data.get("last_custom_bonus_date", ""))
 	sound_enabled = bool(data.get("sound_enabled", true))
 	crates = maxi(0, int(data.get("crates", 3)))
 	cafe_rating = clampi(int(data.get("cafe_rating", 0)), 0, 15)
@@ -146,10 +180,24 @@ func restore(data: Dictionary) -> void:
 	var rows: Variant = data.get("expenses")
 	if rows is Array:
 		var loaded := []
-		for row in rows:
+		# Saved uids are kept. Tabs from older saves (or duplicates) are numbered in
+		# file order, so the same save always migrates to the same uids.
+		tab_seq = maxi(0, int(data.get("tab_seq", 0)))
+		var taken := {}
+		for row: Variant in rows:
+			if row is Dictionary and str(row.get("uid", "")) != "": taken[str(row.uid)] = true
+		for saved_uid: String in taken:
+			tab_seq = maxi(tab_seq, uid_number(saved_uid) + 1)
+		var kept := {}
+		for row: Variant in rows:
 			if row is Dictionary and row.has_all(["title", "amount", "day"]):
-				var is_default := bool(row.get("authored", TABS.any(func(t): return t[0] == str(row.title))))
-				var tab := make_tab(str(row.title), maxi(1, int(row.amount)), clampi(int(row.day), 1, 31), str(row.get("note", "")), is_default)
+				var is_default := bool(row.get("authored", TABS.any(func(t: Array) -> bool: return t[0] == str(row.title))))
+				var due_day := clampi(int(row.day), 1, 31)
+				var uid := str(row.get("uid", ""))
+				if uid == "" or kept.has(uid): uid = next_tab_uid(due_day, taken)
+				kept[uid] = true
+				taken[uid] = true
+				var tab := make_tab(str(row.title), maxi(1, int(row.amount)), due_day, str(row.get("note", "")), is_default, uid)
 				var was_settled := bool(row.get("settled", false))
 				tabs_ever_settled += int(was_settled)
 				tab.settled_month = str(row.get("settled_month", month_key() if was_settled else ""))
@@ -180,7 +228,10 @@ func save() -> void:
 		"store_stars": store_stars, "deliveries_done": deliveries_done, "fevers_triggered": fevers_triggered,
 		"coffees_2star_served": coffees_2star_served, "mochi_pets": mochi_pets, "promos_used": promos_used,
 		"side_quests_claimed": side_quests_claimed, "lighting_mode": lighting_mode,
-		"monthly_tab_rewards": monthly_tab_rewards}))
+		"monthly_tab_rewards": monthly_tab_rewards, "tab_seq": tab_seq,
+		"ics_include_details": ics_include_details, "sim_phase": sim_phase,
+		"post_gold_count": post_gold_count, "post_gold_progress": post_gold_progress,
+		"last_custom_bonus_date": last_custom_bonus_date}))
 	file.flush()
 	var err := file.get_error()
 	file.close()

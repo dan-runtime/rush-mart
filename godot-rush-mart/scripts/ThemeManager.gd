@@ -13,7 +13,12 @@ const CARDS := [
 ]
 const Art := preload("res://scripts/MartArt.gd")
 
+const PREFS_PATH := "user://rush_mart_prefs.json"
+const DEFAULT_WASH_CAP := 0.40
+
 var active_id := ""
+## Theme choice lives in its own preferences file, never in the gameplay save.
+var prefs_path := PREFS_PATH
 var manifest: Dictionary
 var layout: Dictionary
 var canvas := Vector2(1080, 1920)
@@ -53,6 +58,33 @@ func available(id: String) -> bool:
 	if parsed is Dictionary and str(parsed.get("fallback_theme", "")) != "":
 		return FileAccess.file_exists(ROOT.path_join(str(parsed.fallback_theme)).path_join("layout_slots.json"))
 	return false
+
+func load_pref() -> String:
+	if not FileAccess.file_exists(prefs_path): return ""
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(prefs_path))
+	if parsed is Dictionary: return str(parsed.get("theme", ""))
+	return ""
+
+func save_pref() -> bool:
+	var file := FileAccess.open(prefs_path, FileAccess.WRITE)
+	if file == null:
+		push_warning("Theme preference could not be saved.")
+		return false
+	file.store_string(JSON.stringify({"theme": active_id}))
+	file.close()
+	if OS.has_feature("web"): JavaScriptBridge.force_fs_sync()
+	return true
+
+## Upper bound for ambient tint and day/night wash composited together.
+func wash_cap() -> float:
+	return clampf(float(manifest.get("lighting_wash_cap", DEFAULT_WASH_CAP)), 0.0, 0.6)
+
+## Trims the day/night wash so tint + wash never covers more than wash_cap().
+func capped_wash(wash: Color) -> Color:
+	var tint_alpha := clampf(ambient_tint().a, 0.0, 0.95)
+	var room_left := maxf(0.0, 1.0 - (1.0 - wash_cap()) / (1.0 - tint_alpha))
+	wash.a = minf(wash.a, room_left)
+	return wash
 
 func room(id: String) -> Dictionary:
 	return layout.rooms[id]

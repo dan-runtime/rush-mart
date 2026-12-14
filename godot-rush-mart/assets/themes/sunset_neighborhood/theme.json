@@ -6,6 +6,7 @@
   "setting": "Rush Mart 24/7",
   "description": "Warm apricot skies, terracotta accents, and golden-hour lamp glow.",
   "ambient_tint": "#FF8C4226",
+  "lighting_wash_cap": 0.40,
   "lamp_color": "#FFB84D",
   "palette": {
     "surface": "#FFF0E2",

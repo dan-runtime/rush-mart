@@ -6,6 +6,7 @@
   "setting": "Rush Mart 24/7",
   "description": "Midnight indigo glow with neon mint & magenta-coral accents.",
   "ambient_tint": "#1B1A4848",
+  "lighting_wash_cap": 0.40,
   "lamp_color": "#4AF2D6",
   "palette": {
     "surface": "#EFEBFF",

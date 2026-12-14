@@ -3,6 +3,12 @@ name: Build iOS IPA (Unsigned for Sideloadly)
 on:
   workflow_dispatch:
 
+env:
+  GODOT_VERSION: 4.7.2-stable
+  GODOT_TEMPLATES_DIR: 4.7.2.stable
+  PROJECT_DIR: godot-rush-mart
+  IOS_DIR: godot-rush-mart/build/ios
+
 jobs:
   build-ios:
     runs-on: macos-15
@@ -10,30 +16,62 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Godot 4.7.2 & Export Templates
+      - name: Install Godot & Export Templates
         run: |
-          curl -L -o godot.zip "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_macos.universal.zip"
+          set -euo pipefail
+          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
+          TEMPLATES="$HOME/Library/Application Support/Godot/export_templates/${GODOT_TEMPLATES_DIR}"
+          curl -fsSL --retry 3 --retry-delay 5 -o godot.zip "${BASE}/Godot_v${GODOT_VERSION}_macos.universal.zip"
+          curl -fsSL --retry 3 --retry-delay 5 -o templates.tpz "${BASE}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          test -s godot.zip || { echo "::error::Godot download is missing or empty"; exit 1; }
+          test -s templates.tpz || { echo "::error::Export templates download is missing or empty"; exit 1; }
           unzip -q godot.zip
-          mkdir -p "$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
-          curl -L -o templates.tpz "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz"
+          test -x Godot.app/Contents/MacOS/Godot || { echo "::error::Godot.app was not found in the download"; exit 1; }
           unzip -q templates.tpz -d templates_tmp
-          mv templates_tmp/templates/* "$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable/"
+          test -d templates_tmp/templates || { echo "::error::Export templates archive has no templates folder"; exit 1; }
+          mkdir -p "$TEMPLATES"
+          mv templates_tmp/templates/* "$TEMPLATES/"
+          test -s "$TEMPLATES/ios.zip" || { echo "::error::iOS export template (ios.zip) is missing"; exit 1; }
+          ./Godot.app/Contents/MacOS/Godot --headless --version
 
-      - name: Export Xcode Project & Archive Unsigned IPA
+      - name: Export Xcode Project
         run: |
-          mkdir -p godot-rush-mart/build/ios
-          ./Godot.app/Contents/MacOS/Godot --headless --path godot-rush-mart --import
-          ./Godot.app/Contents/MacOS/Godot --headless --path godot-rush-mart --export-release "iOS" "build/ios/RushMart.xcodeproj"
-          xcodebuild -project godot-rush-mart/build/ios/RushMart.xcodeproj \
+          set -euo pipefail
+          grep -q '^name="iOS"$' "$PROJECT_DIR/export_presets.cfg" || { echo "::error::export_presets.cfg has no iOS preset"; exit 1; }
+          mkdir -p "$IOS_DIR"
+          ./Godot.app/Contents/MacOS/Godot --headless --path "$PROJECT_DIR" --import
+          ./Godot.app/Contents/MacOS/Godot --headless --path "$PROJECT_DIR" --export-release "iOS" "build/ios/RushMart.xcodeproj"
+          test -d "$IOS_DIR/RushMart.xcodeproj" || { echo "::error::Godot did not produce RushMart.xcodeproj"; exit 1; }
+          test -f "$IOS_DIR/RushMart.xcodeproj/project.pbxproj" || { echo "::error::RushMart.xcodeproj is incomplete"; exit 1; }
+
+      - name: Archive Unsigned App
+        run: |
+          set -euo pipefail
+          xcodebuild -project "$IOS_DIR/RushMart.xcodeproj" \
             -scheme RushMart -configuration Release -sdk iphoneos \
             CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
-            -archivePath godot-rush-mart/build/ios/RushMart.xcarchive archive
-          mkdir -p godot-rush-mart/build/ios/Payload
-          cp -r godot-rush-mart/build/ios/RushMart.xcarchive/Products/Applications/*.app godot-rush-mart/build/ios/Payload/
-          cd godot-rush-mart/build/ios && zip -r RushMart247-unsigned.ipa Payload
+            -archivePath "$IOS_DIR/RushMart.xcarchive" archive
+          APP="$(find "$IOS_DIR/RushMart.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' -type d | head -n 1)"
+          test -n "$APP" || { echo "::error::The archive contains no .app bundle"; exit 1; }
+          test -f "$APP/Info.plist" || { echo "::error::The .app bundle has no Info.plist"; exit 1; }
+
+      - name: Package & Validate IPA
+        run: |
+          set -euo pipefail
+          cd "$IOS_DIR"
+          rm -rf Payload RushMart247-unsigned.ipa
+          mkdir -p Payload
+          cp -R RushMart.xcarchive/Products/Applications/*.app Payload/
+          zip -qry RushMart247-unsigned.ipa Payload
+          test -s RushMart247-unsigned.ipa || { echo "::error::The IPA was not created"; exit 1; }
+          unzip -l RushMart247-unsigned.ipa > ipa_contents.txt
+          grep -Eq 'Payload/[^/]+\.app/Info\.plist$' ipa_contents.txt || { echo "::error::The IPA does not contain Payload/*.app"; exit 1; }
+          grep -E 'Payload/[^/]+\.app/$' ipa_contents.txt || true
+          ls -lh RushMart247-unsigned.ipa
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
           name: RushMart247-iOS-IPA
           path: godot-rush-mart/build/ios/RushMart247-unsigned.ipa
+          if-no-files-found: error

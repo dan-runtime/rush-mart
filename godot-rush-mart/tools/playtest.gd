@@ -4,6 +4,10 @@ extends SceneTree
 const Main := preload("res://scenes/MainStore.tscn")
 const Save := preload("res://scripts/SaveManager.gd")
 const Themes := preload("res://scripts/ThemeManager.gd")
+const Calendar := preload("res://scripts/CalendarExporter.gd")
+const Customer := preload("res://scripts/CustomerActor.gd")
+## Theme preference file used by the playtest, never the player's own.
+const PREFS_QA := "user://rush_mart_prefs_qa.json"
 var game: Node
 var failures := 0
 
@@ -166,8 +170,10 @@ func run() -> void:
 	root.content_scale_size = Vector2i(1080, 1920)
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	if FileAccess.file_exists(PREFS_QA): DirAccess.remove_absolute(PREFS_QA)
 	game = Main.instantiate()
 	game.data = Save.new(false)
+	game.theme_pack.prefs_path = PREFS_QA
 	root.add_child(game)
 	await process_frame
 	expect(game.hud.is_overlay_open() and game.hud.dialogue_speaker.text == "Mina", "fresh save opens the prologue automatically")
@@ -404,7 +410,7 @@ func run() -> void:
 	coins = game.data.coins
 	game.settle(lease)
 	game.settle(lease)
-	expect(lease.settled and game.fever == 15.0 and game.data.coins == coins + 200 and game.data.crates == crates + 2, "settling an authored tab starts 15s Fever and grants balanced rewards")
+	expect(lease.settled and game.fever >= 15.0 and game.data.coins == coins + 200 and game.data.crates == crates + 2, "settling an authored tab starts 15s Fever and grants balanced rewards")
 	expect(game.hud.dialogue_speaker.text == "Mina" and game.hud.dialogue_lines.size() == 1, "settling triggers Mina's one-bubble cheer")
 	press(game.hud.dialogue_card, "Continue")
 	var added: Dictionary = game.data.expenses.back()
@@ -480,6 +486,7 @@ func run() -> void:
 		and read_back.mochi_petted and read_back.tabs_ever_settled == 1 and read_back.last_played_unix > 0, "story, timestamps and progress milestones persist")
 	var resumed: Node = Main.instantiate()
 	resumed.data = Save.new(false)
+	resumed.theme_pack.prefs_path = PREFS_QA
 	resumed.data.restore({"last_played_unix": int(Time.get_unix_time_from_system()) - 60, "story_pending": -1})
 	root.add_child(resumed)
 	expect(resumed.data.coins >= 152 and resumed.hud.resume_modal, "booting a returning save credits idle earnings and opens Welcome Back")
@@ -491,6 +498,7 @@ func run() -> void:
 	test_v9_megahook()
 	test_reset(temp_save)
 	expect(game.data.tickets == 2 and game.data.gacha_pulls == 0 and game.data.store_stars == 1.0, "reset clears all v9 Mega-Hook fields")
+	await test_v11_1()
 	game.hud.close_page()
 	game.set_process(false)
 	game.sfx.set_enabled(false)
@@ -552,12 +560,15 @@ func test_v9_megahook() -> void:
 	game.promo_wait = 0.0
 	expect(game.street_promote() and game.data.promos_used >= 1 and game.promo_wait > 0.0, "Street Promote calls shoppers and starts cooldown")
 	game.data.lighting_mode = 3
-	expect(game.time_atmosphere().is_midnight and game.time_atmosphere().label == "Night", "Midnight lighting mode activates Night atmosphere")
+	game.snap_lighting()
+	expect(game.visual_atmosphere().label == "Night" and game.visual_atmosphere().wash.a > 0.05, "Midnight lighting mode paints the Night atmosphere")
 	game.data.lighting_mode = 0
+	game.snap_lighting()
 	game.data.coffees_2star_served = 3
 	expect(game.side_quests.claim("nurse_brew") and game.side_quests.is_claimed("nurse_brew"), "Regular Side-Quest can be claimed for permanent perk")
 	var ics_text: String = game.Calendar.build_ics(game.data.expenses)
-	expect(ics_text.contains("BEGIN:VCALENDAR") and ics_text.contains("RRULE:FREQ=MONTHLY") and ics_text.contains("Store Power & Coolers"), "stealth .ics export builds valid monthly reminders")
+	expect(ics_text.contains("BEGIN:VCALENDAR") and ics_text.contains("RRULE:FREQ=MONTHLY") and ics_text.contains("Store Check-In #01")
+		and not ics_text.contains("Store Power & Coolers"), "stealth .ics export builds anonymous monthly reminders by default")
 	expect(not ics_text.contains("Keep the cold aisle running."), "stealth .ics export never leaks private manager notes")
 	game.hud.open_page(5)
 	expect(game.hud.page == 5, "Collection Book opens cleanly")
@@ -570,3 +581,343 @@ func test_v9_megahook() -> void:
 	game.hud.open_page(6)
 	expect(game.hud.page == 6, "Gachapon page opens cleanly")
 	game.hud.close_page()
+
+func wait_for(condition: Callable, seconds := 8.0) -> bool:
+	var deadline := Time.get_ticks_msec() + int(seconds * 1000.0)
+	while not condition.call() and Time.get_ticks_msec() < deadline:
+		await process_frame
+	return condition.call()
+
+func shoppers() -> int:
+	return game.line.size() + game.browsing.size()
+
+func uid_lines(ics: String) -> Array[String]:
+	var found: Array[String] = []
+	for line: String in ics.split("\r\n"):
+		if line.begins_with("UID:"): found.append(line)
+	return found
+
+## v11.1 hardening regressions. Starts from the fresh Day-1 game left by test_reset().
+func test_v11_1() -> void:
+	if is_instance_valid(game.hud.dialogue_card): press(game.hud.dialogue_card, "Skip")
+	expect(str(ProjectSettings.get_setting("application/config/version")) == "11.1.0", "project version is 11.1.0")
+	expect(game.sfx.channels.size() == 3 and game.sfx.SFX_CHANNELS == 3, "sound cues use a pool of three channels")
+
+	# 1. Queue capacity: extra spawns and promos never create a 4th shopper.
+	expect(game.QUEUE_SLOTS.size() == 3 and shoppers() == 0, "the queue has three slots and starts empty")
+	var spawned := 0
+	for i in 6:
+		if game.spawn_shopper() != null: spawned += 1
+	expect(spawned == 3 and shoppers() == 3, "six unattended spawns produce only three shoppers")
+	var pocket: int = game.data.coins
+	var promos: int = game.data.promos_used
+	game.promo_wait = 0.0
+	expect(game.street_promote() and shoppers() == 3 and game.data.coins == pocket + 20
+		and game.data.promos_used == promos + 1 and is_equal_approx(game.promo_wait, 6.0), "a promo on a full queue pays the +20 C Promo Tip and spawns nobody")
+	var peak := 0
+	var deadline := Time.get_ticks_msec() + 12000
+	while not (game.line.size() == 3 and game.line[0].at_register) and Time.get_ticks_msec() < deadline:
+		peak = maxi(peak, shoppers())
+		await process_frame
+	expect(game.line.size() == 3 and game.line[0].at_register and peak <= 3, "all three shoppers reach the queue and it never exceeds three")
+	game.spawn_wait = 9999.0
+	expect(game.spawn_shopper() == null, "a full queue refuses another shopper")
+	var extra: Node = Customer.new()
+	game.rooms[1].actors.add_child(extra)
+	extra.setup(game.theme_pack, "customer_1", "icon_ramen", false, false)
+	extra.position = game.entrance()
+	game.line.append(extra)
+	game.align_line()
+	expect(extra.position == game.entrance() and not extra.at_register, "align_line ignores a 4th entry instead of indexing past the queue slots")
+	game.line.erase(extra)
+	extra.queue_free()
+	expect(await wait_for(func(): return game.line[0].at_register), "the first shopper is back at the register")
+
+	# 2. Fifth promo on empty stock spends nothing and leaves existing shoppers alone.
+	game.scan()
+	expect(await wait_for(func(): return game.line.size() == 2 and game.line[0].at_register), "the queue closes up after a checkout")
+	game.spawn_wait = 9999.0
+	for i in game.data.stock.size(): game.data.stock[i] = 0
+	game.data.promos_used = 4
+	game.promo_wait = 0.0
+	pocket = game.data.coins
+	var vip_before: Array = game.line.map(func(c): return c.vip)
+	expect(not game.street_promote() and game.data.promos_used == 4 and game.promo_wait == 0.0
+		and game.data.coins == pocket and shoppers() == 2, "a promo with empty shelves spends no cooldown, promo count or VIP wave")
+	expect(game.line.map(func(c): return c.vip) == vip_before, "a failed VIP-wave promo never turns a waiting shopper VIP")
+	# Checkout guard: nothing on the shelf means no sale.
+	var served: int = game.data.customers_served
+	game.scan()
+	expect(game.data.customers_served == served and game.data.coins == pocket and game.data.stock[0] == 0
+		and game.reserved_stock[0] == 0 and game.line.size() == 1, "checkout with an empty shelf neither pays nor drives stock negative")
+	game.data.stock[0] = game.capacity()
+	vip_before = game.line.map(func(c): return c.vip)
+	expect(game.street_promote() and game.data.promos_used == 5 and is_equal_approx(game.promo_wait, 6.0), "the 5th promo works once shelves are restocked")
+	var invited: Node = game.shopper
+	expect(invited != null and invited.vip and game.browsing.has(invited) and game.line.map(func(c): return c.vip) == vip_before,
+		"the VIP wave makes only the newly spawned shopper VIP")
+	if invited != null:
+		expect(is_equal_approx(invited.avatar.texture.get_height() * invited.avatar.scale.y, 131.0 * 1.18), "the VIP is sized as a VIP when created")
+	for i in game.data.stock.size():
+		expect(game.reserved_stock[i] >= 0 and game.reserved_stock[i] <= game.data.stock[i] and game.data.stock[i] <= game.capacity(),
+			"reserved <= stock <= capacity holds for shelf %d" % i)
+
+	# 3. Reset while a shopper is mid-browse: the old coroutine must not touch the new game.
+	expect(await wait_for(func(): return is_instance_valid(invited) and invited.bubble.visible), "the invited shopper starts browsing")
+	game.events.mochi_fever_ready = true
+	game.rooms[0].refresh_mochi_visuals()
+	expect(is_instance_valid(game.rooms[0].mochi_fever_tag) and game.rooms[0].mochi_fever_tag.visible, "Mochi shows FEVER READY! before the reset")
+	var generation: int = game.session_generation
+	expect(game.reset_save() and game.session_generation == generation + 1, "reset starts a new session generation")
+	expect(not (is_instance_valid(game.rooms[0].mochi_fever_tag) and game.rooms[0].mochi_fever_tag.visible) and not game.events.mochi_fever_ready,
+		"reset clears Mochi's FEVER READY! tag")
+	expect(game.reserved_stock == [0, 0, 0, 0, 0, 0, 0, 0] and shoppers() == 0, "reset clears reservations and shoppers")
+	if is_instance_valid(game.hud.dialogue_card): press(game.hud.dialogue_card, "Skip")
+	var fresh: Node = game.spawn_shopper()
+	expect(fresh != null and game.reserved_stock[0] == 1, "the fresh game reserves stock for its own shopper")
+	game.drop_tip(Vector2(600, 1350))
+	await create_timer(1.4).timeout
+	expect(game.reserved_stock[0] == 1 and game.reserved_stock.count(0) == 7 and game.browsing == [fresh] and game.shopper == fresh
+		and game.tip_coins.size() == 1, "the pre-reset browse coroutine leaves the fresh reservation, shopper and tips untouched")
+
+	# 5. Starter shop serves 2-star coffee from the counter without the Grocery Cabinet.
+	expect(not game.data.decor[3] and not game.rooms[1].shelves.has(1), "the Grocery Cabinet is not installed")
+	expect(game.menu.serving_station("hot_coffee", [0]) == 0 and game.menu.serving_station("iced_drink", [0]) == -1
+		and game.menu.available_items().any(func(item): return item.id == "hot_coffee"), "coffee is a Day-1 counter item for shoppers and deliveries")
+	game.data.menu_stars["hot_coffee"] = 2
+	expect(game.codex.is_unlocked(game.codex.by_id("night_nurse")), "2-star coffee unlocks the Night-Shift Nurse")
+	var nurse_request: Dictionary = game.side_quests.REQUESTS[0]
+	var coffee_served := false
+	for attempt in 80:
+		var guest: Node = game.spawn_shopper()
+		if guest == null: break
+		guest.motion.kill()
+		guest.steps.kill()
+		game.browsing.erase(guest)
+		if guest.menu_item_id != "hot_coffee":
+			game.reserved_stock[guest.station] -= 1
+			guest.queue_free()
+			continue
+		var shelf_before: int = game.data.stock[0]
+		game.line.push_front(guest)
+		guest.at_register = true
+		game.scan()
+		coffee_served = guest.station == 0 and guest.is_fav_order and game.data.stock[0] == shelf_before - 1
+		break
+	expect(coffee_served and game.data.coffees_2star_served == 1 and game.side_quests.progress(nurse_request) == 1,
+		"a starter-shelf coffee order advances the Nurse request")
+
+	# 4. Midnight rules follow the simulated clock, never the lighting look.
+	game.data.coffees_2star_served = 3
+	expect(game.side_quests.claim("nurse_brew"), "the Nurse request can be claimed")
+	var probe: Node = Customer.new()
+	probe.setup(game.theme_pack, "customer_3", "icon_coffee", false, false, game.codex.by_id("night_nurse"))
+	probe.menu_item_id = "hot_coffee"
+	game.fever = 0.0
+	game.combo = 0
+	game.simulation_phase = 0.15
+	game.data.lighting_mode = 3
+	game.snap_lighting()
+	var day_pay: int = game.checkout_pay(probe)
+	expect(game.visual_atmosphere().label == "Night" and not game.is_sim_midnight() and not game.night_owl_bonus("night_nurse")
+		and is_equal_approx(game.side_quests.checkout_multiplier(), 1.0) and day_pay == game.menu.sale_price("hot_coffee"),
+		"forced Midnight lighting in simulated daylight grants neither the Night Owl bonus nor the Nurse perk")
+	game.hud.update_live()
+	expect(not game.hud.income_rate_label.text.begins_with("☽"), "no moon tag in simulated daylight")
+	game.simulation_phase = 0.80
+	game.data.lighting_mode = 1
+	game.snap_lighting()
+	var night_pay: int = game.checkout_pay(probe)
+	expect(game.visual_atmosphere().label == "Day" and game.is_sim_midnight() and game.night_owl_bonus("night_nurse")
+		and not game.night_owl_bonus("skateboard_kid") and is_equal_approx(game.side_quests.checkout_multiplier(), 1.05)
+		and night_pay == roundi(float(roundi(float(day_pay) * 1.05)) * 1.15) and night_pay > day_pay,
+		"simulated midnight grants both bonuses even under Daylight lighting")
+	game.hud.update_live()
+	expect(game.hud.income_rate_label.text.begins_with("☽"), "the HUD shows a moon tag at simulated midnight")
+	expect(game.side_quests.summary_text() == "Day +0% · Midnight +5%", "the Requests header separates Day and Midnight bonuses")
+	var owls_night := 0
+	var owls_day := 0
+	for i in 600:
+		game.simulation_phase = 0.80
+		if game.codex.pick_visitor().id in game.NIGHT_OWLS: owls_night += 1
+		game.simulation_phase = 0.15
+		if game.codex.pick_visitor().id in game.NIGHT_OWLS: owls_day += 1
+	expect(owls_night > owls_day, "simulated midnight brings more Night Owls")
+	probe.free()
+	game.simulation_phase = 0.30
+	await process_frame
+	await process_frame
+	expect(game.simulation_phase > 0.30 and is_equal_approx(game.data.sim_phase, game.simulation_phase), "the store clock keeps advancing under a fixed lighting mode and is saved")
+	var clock := Save.new(false)
+	clock.restore({"sim_phase": 0.7, "lighting_mode": 2})
+	expect(is_equal_approx(clock.sim_phase, 0.7) and clock.lighting_mode == 2, "sim_phase round-trips separately from lighting_mode")
+	for theme_id: String in ["sunset_neighborhood", "cyberpunk_night_shift"]:
+		expect(game.theme_pack.activate(theme_id), theme_id + " activates")
+		for mode in 4:
+			game.data.lighting_mode = mode
+			game.simulation_phase = 0.77
+			game.snap_lighting()
+			var wash_alpha: float = game.visual_atmosphere().wash.a
+			var combined: float = 1.0 - (1.0 - game.theme_pack.ambient_tint().a) * (1.0 - wash_alpha)
+			expect(combined <= 0.401, "%s keeps tint + wash within the cap in lighting mode %d" % [theme_id, mode])
+	game.theme_pack.activate(Themes.DEFAULT)
+	game.data.lighting_mode = 2
+	game.snap_lighting()
+	game.data.lighting_mode = 3
+	var crossfade: Dictionary = game.visual_atmosphere()
+	expect(crossfade.label == "Night" and crossfade.sunset > 0.9 and crossfade.night < 0.1, "switching lighting mode cross-fades instead of snapping")
+	game.data.lighting_mode = 0
+	game.snap_lighting()
+	# Theme choice is stored in its own preferences file.
+	expect(game.select_theme("sunset_neighborhood") and FileAccess.file_exists(PREFS_QA) and game.theme_pack.load_pref() == "sunset_neighborhood",
+		"choosing a theme writes it to the preferences file")
+	var reborn: Node = Main.instantiate()
+	reborn.data = Save.new(false)
+	reborn.data.story_pending = -1
+	reborn.theme_pack.prefs_path = PREFS_QA
+	root.add_child(reborn)
+	expect(reborn.theme_pack.active_id == "sunset_neighborhood", "the saved theme is restored on boot")
+	reborn.sfx.set_enabled(false)
+	root.remove_child(reborn)
+	reborn.queue_free()
+	expect(game.select_theme(Themes.DEFAULT), "the default theme can be selected again")
+	DirAccess.remove_absolute(PREFS_QA)
+
+	# 6. Calendar export.
+	var long_title := "Café Ünïcode 深夜のラーメン店 — Extra Long Window Display Supplies Tab ✦✦✦ For Folding"
+	var month_end := [
+		{"uid": "tab_20_29", "title": long_title, "amount": 130, "day": 29, "notice": 29, "note": "SECRET-NOTE"},
+		{"uid": "tab_21_30", "title": "Thirty", "amount": 5, "day": 30, "notice": 30, "note": "SECRET-NOTE"},
+		{"uid": "tab_22_31", "title": "Thirty-One", "amount": 5, "day": 31, "notice": 31, "note": "SECRET-NOTE"}
+	]
+	var feb := {"year": 2027, "month": 2, "day": 10, "hour": 9, "minute": 0, "second": 0}
+	var utc := {"year": 2027, "month": 2, "day": 9, "hour": 23, "minute": 59, "second": 58}
+	var discreet: String = Calendar.build_ics(month_end, false, feb, utc)
+	expect(discreet.contains("RRULE:FREQ=MONTHLY;BYMONTHDAY=28,29;BYSETPOS=-1\r\n") and discreet.contains("RRULE:FREQ=MONTHLY;BYMONTHDAY=28,29,30;BYSETPOS=-1\r\n")
+		and discreet.contains("RRULE:FREQ=MONTHLY;BYMONTHDAY=-1\r\n"), "days 29, 30 and 31 recur on the last valid day of short months")
+	expect(discreet.count("DTSTART:20270228T090000") == 3 and discreet.contains("DTSTAMP:20270209T235958Z"), "DTSTART is clamped to a real date and DTSTAMP is real UTC")
+	expect(Calendar.rrule_for(23) == "RRULE:FREQ=MONTHLY;BYMONTHDAY=23" and Calendar.rrule_for(28) == "RRULE:FREQ=MONTHLY;BYMONTHDAY=28", "days 1-28 use a plain BYMONTHDAY rule")
+	expect(discreet.contains("SUMMARY:Rush Mart 24/7 · Store Check-In #21") and discreet.contains("DESCRIPTION:Your shop has a scheduled monthly task.")
+		and not discreet.contains("Café") and not discreet.contains("Thirty") and not discreet.contains("130") and not discreet.contains("SECRET"),
+		"the default export is anonymous: no tab names, amounts or notes")
+	var named: String = Calendar.build_ics(month_end, true, feb, utc)
+	var folded := false
+	var within_limit := true
+	for physical: String in named.split("\r\n"):
+		if physical.to_utf8_buffer().size() > 75: within_limit = false
+		if physical.begins_with(" "): folded = true
+	expect(within_limit and folded and named.replace("\r\n ", "").contains("SUMMARY:Rush Mart 24/7 · " + long_title),
+		"opt-in export folds long UTF-8 lines at 75 octets without breaking characters")
+	expect(named.contains("Thirty-One") and not named.contains("SECRET"), "opt-in export includes tab names but never private notes")
+	var uids := uid_lines(Calendar.build_ics(game.data.expenses))
+	var unique := {}
+	for uid_line: String in uids: unique[uid_line] = true
+	var restock_a: Dictionary = game.data.expenses[3]
+	var restock_b: Dictionary = game.data.expenses[4]
+	expect(uids.size() == 9 and unique.size() == 9 and restock_a.day == 23 and restock_b.day == 23 and restock_a.uid != restock_b.uid
+		and uids[3] == "UID:%s@rushmart247.local" % restock_a.uid, "every tab exports a unique stable UID, including both day-23 tabs")
+	var shuffled := Save.new(false)
+	var kept_uid: String = shuffled.expenses[4].uid
+	shuffled.expenses.remove_at(3)
+	shuffled.expenses.reverse()
+	var added_tab: Dictionary = shuffled.make_tab("Extra", 5, 23, "")
+	shuffled.expenses.append(added_tab)
+	expect(uid_lines(Calendar.build_ics(shuffled.expenses)).has("UID:%s@rushmart247.local" % kept_uid)
+		and shuffled.expenses.filter(func(t): return t.uid == added_tab.uid).size() == 1 and added_tab.uid != restock_a.uid,
+		"UIDs survive reordering and deletion, and a deleted tab's uid is not reused")
+	var legacy_rows := [
+		{"title": "Old A", "amount": 100, "day": 23}, {"title": "Old B", "amount": 40, "day": 23},
+		{"title": "Old C", "amount": 9, "day": 5, "uid": "tab_0_23"}, {"title": "Old D", "amount": 9, "day": 6, "uid": "tab_0_23"}
+	]
+	var migrated := Save.new(false)
+	migrated.restore({"expenses": legacy_rows})
+	var again := Save.new(false)
+	again.restore({"expenses": legacy_rows})
+	var migrated_uids := {}
+	for tab: Dictionary in migrated.expenses: migrated_uids[tab.uid] = true
+	expect(migrated_uids.size() == 4 and migrated.expenses.map(func(t): return t.uid) == again.expenses.map(func(t): return t.uid)
+		and migrated.expenses[2].uid == "tab_0_23", "older saves migrate to unique uids deterministically and keep valid ones")
+	expect(not game.data.ics_include_details and not Save.new(false).ics_include_details, "tab names in .ics are off by default and after a reset")
+	game.hud.open_page(3)
+	for card in game.hud.list.get_children():
+		for node in card.get_children():
+			if node is Button and node.text == "OFF": node.pressed.emit()
+	expect(game.data.ics_include_details, "the Clipboard toggle opts in to tab names")
+	game.data.ics_include_details = false
+	game.hud.close_page()
+
+	# 7. Claiming all six core requests unlocks renewable Neighborhood Requests.
+	game.data.recipes.append("Spicy Ramen")
+	game.data.menu_stars["cup_ramen"] = 3
+	game.data.mochi_pets = 3
+	game.data.equipped_outfit = "chef_hat"
+	game.data.deliveries_done = 3
+	game.data.promos_used = 5
+	game.data.fevers_triggered = 2
+	game.data.store_stars = 3.5
+	expect(not game.side_quests.post_gold_unlocked() and game.side_quests.post_gold_order().is_empty(), "Neighborhood Requests stay locked until all six are claimed")
+	for request: Dictionary in game.side_quests.REQUESTS:
+		if not game.side_quests.is_claimed(request.id):
+			expect(game.side_quests.claim(request.id), "core request %s can be claimed" % request.id)
+	expect(game.side_quests.claimed_count() == 6 and game.side_quests.post_gold_unlocked(), "all six core requests unlock Neighborhood Requests")
+	var kinds: Array = []
+	for round_index in 4:
+		var order: Dictionary = game.side_quests.post_gold_order()
+		kinds.append(order.kind)
+		game.side_quests.note_event("delivery" if order.kind != "delivery" else "serve")
+		expect(game.side_quests.post_gold_progress() == 0 and not game.side_quests.post_gold_ready(), "only the active order's event counts")
+		for i in int(order.goal) + 2: game.side_quests.note_event(order.kind)
+		pocket = game.data.coins
+		var tickets: int = game.data.tickets
+		expect(game.side_quests.post_gold_ready() and game.side_quests.any_ready() and game.side_quests.claim_post_gold()
+			and game.data.coins == pocket + int(order.coins) and game.data.tickets == tickets + int(order.tickets)
+			and game.data.post_gold_count == round_index + 1 and game.data.post_gold_progress == 0,
+			"Neighborhood Request %d pays coins and tickets, then renews" % (round_index + 1))
+	expect(kinds == ["serve", "favorite", "delivery", "serve"], "Neighborhood Requests rotate forever")
+	game.hud.book_tab = 2
+	game.hud.open_page(5)
+	expect(game.hud.list.get_child_count() == 9, "the Requests tab shows tabs, summary, six core cards and the Neighborhood Request")
+	game.hud.refresh_pending = false
+	game.side_quests.note_event("serve")
+	game.commit()
+	expect(game.hud.refresh_pending, "an open Requests tab refreshes on every commit")
+	await process_frame
+	game.hud.close_page()
+	game.hud.book_tab = 0
+	var carried := Save.new(false)
+	carried.restore({"post_gold_count": 4, "post_gold_progress": 1, "last_custom_bonus_date": "2026-01-02"})
+	expect(carried.post_gold_count == 4 and carried.post_gold_progress == 1 and carried.last_custom_bonus_date == "2026-01-02", "post-Gold progress persists")
+
+	# 8. Economy and feel.
+	game.fever = 20.0
+	var authored: Dictionary = game.data.expenses[0]
+	game.settle(authored)
+	expect(authored.settled and game.fever >= 20.0, "settling a tab never shortens an active 20s Cozy Rush")
+	game.hud.dismiss()
+	var custom_a: Dictionary = game.data.make_tab("Shelf Labels", 10, 5, "")
+	game.data.expenses.append(custom_a)
+	var custom_b: Dictionary = game.data.make_tab("Price Tags", 10, 6, "")
+	game.data.expenses.append(custom_b)
+	pocket = game.data.coins
+	game.settle(custom_a)
+	game.hud.dismiss()
+	expect(custom_a.settled and game.data.coins == pocket + 25, "the first custom tab of the day pays the +25 C tidy-up bonus")
+	game.settle(custom_b)
+	expect(custom_b.settled and game.data.coins == pocket + 25 and is_instance_valid(game.hud.dialogue_card), "a second custom tab the same day settles and cheers without more coins")
+	game.hud.dismiss()
+	game.data.expenses.erase(custom_a)
+	game.data.expenses.erase(custom_b)
+	expect(game.events.yesterday_key({"year": 2027, "month": 3, "day": 1}) == "2027-02-28" and game.events.yesterday_key({"year": 2028, "month": 3, "day": 1}) == "2028-02-29"
+		and game.events.yesterday_key({"year": 2027, "month": 1, "day": 1}) == "2026-12-31" and game.events.yesterday_key({"year": 2027, "month": 7, "day": 15}) == "2027-07-14",
+		"yesterday is computed on the local calendar across month and year ends")
+	game.data.last_daily_date = game.events.yesterday_key()
+	game.data.daily_streak = 3
+	expect(game.events.claim_daily().day == 4, "a check-in the day after yesterday's extends the streak")
+	game.data.last_daily_date = "2000-01-01"
+	expect(game.events.claim_daily().day == 1, "a missed day restarts the streak")
+	game.data.recipes.append("Iced Latte")
+	game.data.menu_stars["hot_coffee"] = 2
+	var preview_price: int = game.menu.sale_price_at("hot_coffee", 3)
+	game.data.coins += 1000
+	expect(game.menu.upgrade("hot_coffee") and game.menu.sale_price("hot_coffee") == preview_price and preview_price == roundi(48.0 * 1.56 * 1.20),
+		"the Menu card's next-price preview equals the real post-upgrade price, recipe bonus included")

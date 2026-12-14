@@ -275,7 +275,8 @@ func _draw_atmosphere() -> void:
 	if theme_tint.a > 0.005:
 		atmosphere.draw_rect(full, theme_tint)
 	# 2. 24/7 Day -> Sunset -> Cozy Midnight lighting cycle
-	var phase: Dictionary = game.time_atmosphere()
+	# The wash is already blended and capped against the theme tint by the game.
+	var phase: Dictionary = game.visual_atmosphere()
 	var wash: Color = phase.wash
 	var night_amt: float = float(phase.night)
 	var sunset_amt: float = float(phase.sunset)

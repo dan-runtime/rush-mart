@@ -33,9 +33,28 @@ func reset() -> void:
 	mochi_fever_cooldown = 16.0
 	mochi_fever_ready = false
 
+static func date_key(year: int, month: int, day: int) -> String:
+	return "%04d-%02d-%02d" % [year, month, day]
+
+## Local calendar date. Streaks follow the player's wall clock, not UTC.
 static func today_key() -> String:
-	var d := Time.get_date_dict_from_system()
-	return "%04d-%02d-%02d" % [d.year, d.month, d.day]
+	var d := Time.get_datetime_dict_from_system(false)
+	return date_key(int(d.year), int(d.month), int(d.day))
+
+## The local calendar day before `now`, by year/month/day arithmetic. Subtracting
+## 86400 seconds from a UTC timestamp picks the wrong day around local midnight.
+func yesterday_key(now := {}) -> String:
+	if now.is_empty(): now = Time.get_datetime_dict_from_system(false)
+	var year: int = int(now.year)
+	var month: int = int(now.month)
+	var day: int = int(now.day) - 1
+	if day < 1:
+		month -= 1
+		if month < 1:
+			month = 12
+			year -= 1
+		day = game.days_in_month(year, month)
+	return date_key(year, month, day)
 
 func daily_ready() -> bool:
 	return game.data.last_daily_date != today_key()
@@ -46,9 +65,7 @@ func claim_daily() -> Dictionary:
 	var prev: String = str(game.data.last_daily_date)
 	var consecutive := false
 	if prev != "":
-		var y_dict := Time.get_date_dict_from_unix_time(int(Time.get_unix_time_from_system()) - 86400)
-		var yesterday := "%04d-%02d-%02d" % [y_dict.year, y_dict.month, y_dict.day]
-		consecutive = (prev == yesterday)
+		consecutive = (prev == yesterday_key())
 	if consecutive and int(game.data.daily_streak) < 7:
 		game.data.daily_streak = int(game.data.daily_streak) + 1
 	else:
@@ -119,6 +136,7 @@ func complete_delivery() -> void:
 	delivery_active = false
 	delivery_cooldown = DELIVERY_COOLDOWN
 	game.data.deliveries_done += 1
+	game.side_quests.note_event("delivery")
 	game.data.coins += delivery_reward_coins
 	game.data.tickets += 1
 	game.commit("fever", true)

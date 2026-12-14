@@ -12,6 +12,8 @@ const ITEMS := [
 	{"id": "tonkotsu_ramen", "name": "Golden Tonkotsu Bowl", "icon": "icon_ramen", "station": 7, "base_price": 86, "base_cost": 210, "desc": "Signature slow-simmered broth worthy of a 5-star critic."}
 ]
 const MAX_STARS := 5
+const STARTER_STATION := 0
+const COUNTER_SERVICE := ["hot_coffee"]
 
 var game: Node
 
@@ -45,16 +47,30 @@ func recipe_bonus_multiplier(item_id: String) -> float:
 	return 1.0
 
 func sale_price(item_id: String) -> int:
+	return sale_price_at(item_id, stars(item_id))
+
+## Price at any star level, including the R&D recipe bonus, so previews match checkout.
+func sale_price_at(item_id: String, star_count: int) -> int:
 	var item := item_by_id(item_id)
-	var s := stars(item_id)
+	var s := clampi(star_count, 1, MAX_STARS)
 	return roundi(float(item.base_price) * (1.0 + 0.28 * float(s - 1)) * recipe_bonus_multiplier(item_id))
+
+## Shelf a shopper takes this order from, or -1 if it cannot be served right now.
+## Counter-service items are also poured at the starter counter (station 0), so
+## they are orderable from Day 1 before their own shelf is installed.
+func serving_station(item_id: String, in_stock: Array) -> int:
+	var station: int = int(item_by_id(item_id).station)
+	if station in in_stock: return station
+	if item_id in COUNTER_SERVICE and STARTER_STATION in in_stock: return STARTER_STATION
+	return -1
 
 func available_items() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for item: Dictionary in ITEMS:
 		var st: int = int(item.station)
-		# Station 0 (snack_aisle) and 1 (coffee) are starter staples; others unlock with their decor shelf
-		var unlocked: bool = st <= 1 or (game.rooms.size() > 1 and game.rooms[1].shelves.has(st))
+		# The starter shelf and counter-service items (coffee) are sold from Day 1,
+		# matching serving_station(); everything else unlocks with its decor shelf.
+		var unlocked: bool = st == STARTER_STATION or str(item.id) in COUNTER_SERVICE or (game.rooms.size() > 1 and game.rooms[1].shelves.has(st))
 		if unlocked:
 			out.append(item)
 	return out if not out.is_empty() else [ITEMS[0], ITEMS[3]]

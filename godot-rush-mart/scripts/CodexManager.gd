@@ -52,6 +52,7 @@ const REGULARS := [
 		"hint": "Reach 3.0★ Store Rating", "req": {"stars": 3.0}, "memento": "Golden Tasting Spoon", "coin_pct": 6, "tip_pct": 0}
 ]
 const MEMENTO_VISITS := 3
+const NIGHT_OWL_BIAS := 0.30
 
 var game: Node
 
@@ -127,6 +128,12 @@ func pick_visitor() -> Dictionary:
 		return undiscovered.pick_random()
 	if pool.is_empty():
 		return REGULARS[0]
+	# Simulated midnight draws a few more Night Owls through the door.
+	if game.is_sim_midnight() and randf() < NIGHT_OWL_BIAS:
+		var owls: Array[Dictionary] = []
+		for reg: Dictionary in pool:
+			if str(reg.id) in game.NIGHT_OWLS: owls.append(reg)
+		if not owls.is_empty(): return owls.pick_random()
 	return pool.pick_random()
 
 func record_visit(regular_id: String, fav_served := false) -> Dictionary:

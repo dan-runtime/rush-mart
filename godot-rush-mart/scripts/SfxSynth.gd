@@ -1,5 +1,9 @@
-extends AudioStreamPlayer
+extends Node
 ## Cached shop cues and a pre-rendered cozy lo-fi café loop (zero per-frame GDScript DSP).
+## Cues play on a small round-robin pool, so overlapping checkout, tip, favorite
+## and gacha chimes do not cut each other off.
+const SFX_CHANNELS := 3
+const SFX_VOLUME_DB := -7.0
 const RATE := 22050
 const MUSIC_RATE := 16000
 const BAR_FRAMES := 48000 # 80 BPM, four beats (3.0s per bar -> 12.0s loop)
@@ -20,6 +24,8 @@ const NOTES := {
 }
 
 var clips := {}
+var channels: Array[AudioStreamPlayer] = []
+var next_channel := 0
 var music: AudioStreamPlayer
 var enabled := true
 var sleeping := false
@@ -27,6 +33,12 @@ var fever_mode := false
 var awaiting_gesture := OS.has_feature("web")
 
 func _ready() -> void:
+	for i in SFX_CHANNELS:
+		var player := AudioStreamPlayer.new()
+		player.name = "Sfx%d" % i
+		player.volume_db = SFX_VOLUME_DB
+		add_child(player)
+		channels.append(player)
 	if DisplayServer.get_name() == "headless": return
 	for kind: String in NOTES:
 		clips[kind] = synthesize(kind)
@@ -39,13 +51,12 @@ func _ready() -> void:
 
 func set_enabled(on: bool) -> void:
 	enabled = on
-	volume_db = -7.0
-	if not enabled: stop()
+	if not enabled: stop_cues()
 	update_music()
 
 func stream_suspended(on: bool) -> void:
 	sleeping = on
-	if on: stop()
+	if on: stop_cues()
 	update_music()
 
 func set_fever_tempo(active: bool) -> void:
@@ -69,9 +80,14 @@ func update_music() -> void:
 		music.stop()
 
 func cue(kind: String) -> void:
-	if not enabled or sleeping or not clips.has(kind): return
-	stream = clips[kind]
-	play()
+	if not enabled or sleeping or not clips.has(kind) or channels.is_empty(): return
+	var player := channels[next_channel]
+	next_channel = (next_channel + 1) % channels.size()
+	player.stream = clips[kind]
+	player.play()
+
+func stop_cues() -> void:
+	for player in channels: player.stop()
 
 func synthesize_cafe_loop() -> AudioStreamWAV:
 	var total_frames := BAR_FRAMES * CHORDS.size()

@@ -1,0 +1,39 @@
+name: Build iOS IPA (Unsigned for Sideloadly)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Godot 4.7.2 & Export Templates
+        run: |
+          curl -L -o godot.zip "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_macos.universal.zip"
+          unzip -q godot.zip
+          mkdir -p "$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
+          curl -L -o templates.tpz "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz"
+          unzip -q templates.tpz -d templates_tmp
+          mv templates_tmp/templates/* "$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable/"
+
+      - name: Export Xcode Project & Archive Unsigned IPA
+        run: |
+          mkdir -p godot-rush-mart/build/ios
+          ./Godot.app/Contents/MacOS/Godot --headless --path godot-rush-mart --import
+          ./Godot.app/Contents/MacOS/Godot --headless --path godot-rush-mart --export-release "iOS" "build/ios/RushMart.xcodeproj"
+          xcodebuild -project godot-rush-mart/build/ios/RushMart.xcodeproj \
+            -scheme RushMart -configuration Release -sdk iphoneos \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            -archivePath godot-rush-mart/build/ios/RushMart.xcarchive archive
+          mkdir -p godot-rush-mart/build/ios/Payload
+          cp -r godot-rush-mart/build/ios/RushMart.xcarchive/Products/Applications/*.app godot-rush-mart/build/ios/Payload/
+          cd godot-rush-mart/build/ios && zip -r RushMart247-unsigned.ipa Payload
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RushMart247-iOS-IPA
+          path: godot-rush-mart/build/ios/RushMart247-unsigned.ipa

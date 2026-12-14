@@ -1,5 +1,5 @@
 extends RefCounted
-## Presentation-only theme registry. No dependency on save data or unlocks.
+## Presentation-only theme registry. Supports fallback art sharing + distinct palettes & ambient lighting.
 signal changed
 
 const ROOT := "res://assets/themes/"
@@ -7,7 +7,8 @@ const DEFAULT := "cozy_mart_topdown"
 const IDS := ["zone1_street", "zone2_main_mart", "zone3_ramen_cafe", "zone4_backroom"]
 const CARDS := [
 	[DEFAULT, "Cozy Mart", "Gouache storefronts and warm cream counters."],
-	["cyberpunk_night_shift", "Cyberpunk Night Shift", "Neon signs and a rain-soaked night market."],
+	["sunset_neighborhood", "Golden Sunset", "Warm apricot light, terracotta accents and golden hour glow."],
+	["cyberpunk_night_shift", "Cyberpunk Night Shift", "Indigo night market with glowing mint & neon coral signs."],
 	["norse_tavern", "Norse Tavern", "Warm lanterns, timber beams and a hearth."]
 ]
 const Art := preload("res://scripts/MartArt.gd")
@@ -21,12 +22,19 @@ func activate(id: String) -> bool:
 	if id == active_id: return true
 	if not id.is_valid_identifier(): return false
 	var base := ROOT.path_join(id)
-	if not FileAccess.file_exists(base.path_join("theme.json")) or not FileAccess.file_exists(base.path_join("layout_slots.json")):
+	if not FileAccess.file_exists(base.path_join("theme.json")):
 		return false
 	var next_theme: Variant = JSON.parse_string(FileAccess.get_file_as_string(base.path_join("theme.json")))
-	var next_layout: Variant = JSON.parse_string(FileAccess.get_file_as_string(base.path_join("layout_slots.json")))
-	if not next_theme is Dictionary or not next_layout is Dictionary: return false
-	if next_theme.get("id") != id or not next_layout.get("rooms", {}) is Dictionary: return false
+	if not next_theme is Dictionary or next_theme.get("id") != id:
+		return false
+	var fallback_id: String = str(next_theme.get("fallback_theme", ""))
+	var layout_path := base.path_join("layout_slots.json")
+	if not FileAccess.file_exists(layout_path) and fallback_id != "":
+		layout_path = ROOT.path_join(fallback_id).path_join("layout_slots.json")
+	if not FileAccess.file_exists(layout_path):
+		return false
+	var next_layout: Variant = JSON.parse_string(FileAccess.get_file_as_string(layout_path))
+	if not next_layout is Dictionary or not next_layout.get("rooms", {}) is Dictionary: return false
 	if not next_layout.rooms.has_all(IDS) or not next_theme.get("palette", {}).has_all(["surface", "ink", "border", "accent_mint", "accent_gold", "accent_coral"]): return false
 	var dimensions: Array = next_layout.get("canvas", [1080, 1920])
 	if dimensions.size() != 2 or float(dimensions[0]) <= 0 or float(dimensions[1]) <= 0: return false
@@ -39,7 +47,12 @@ func activate(id: String) -> bool:
 
 func available(id: String) -> bool:
 	var folder := ROOT.path_join(id)
-	return FileAccess.file_exists(folder.path_join("theme.json")) and FileAccess.file_exists(folder.path_join("layout_slots.json"))
+	if not FileAccess.file_exists(folder.path_join("theme.json")): return false
+	if FileAccess.file_exists(folder.path_join("layout_slots.json")): return true
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(folder.path_join("theme.json")))
+	if parsed is Dictionary and str(parsed.get("fallback_theme", "")) != "":
+		return FileAccess.file_exists(ROOT.path_join(str(parsed.fallback_theme)).path_join("layout_slots.json"))
+	return false
 
 func room(id: String) -> Dictionary:
 	return layout.rooms[id]
@@ -47,8 +60,20 @@ func room(id: String) -> Dictionary:
 func color(key: String) -> Color:
 	return Color.from_string(str(manifest.palette.get(key, "#FFF8EE")), Color("#FFF8EE"))
 
+func ambient_tint() -> Color:
+	var raw: String = str(manifest.get("ambient_tint", ""))
+	if raw.is_empty(): return Color(0, 0, 0, 0)
+	return Color.from_string(raw, Color(0, 0, 0, 0))
+
+func lamp_color() -> Color:
+	var raw: String = str(manifest.get("lamp_color", "#FFD275"))
+	return Color.from_string(raw, Color("#FFD275"))
+
 func texture(path: String, trim := true) -> Texture2D:
 	var full_path := ROOT.path_join(active_id).path_join(path)
+	if not ResourceLoader.exists(full_path):
+		var fallback_id: String = str(manifest.get("fallback_theme", DEFAULT))
+		full_path = ROOT.path_join(fallback_id).path_join(path)
 	return Art.thumbnail(full_path) if trim else Art.texture(full_path)
 
 func tuned_slots(id: String) -> Array:

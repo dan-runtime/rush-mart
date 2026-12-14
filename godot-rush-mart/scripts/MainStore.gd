@@ -11,6 +11,10 @@ const Menu := preload("res://scripts/MenuManager.gd")
 const Codex := preload("res://scripts/CodexManager.gd")
 const Gacha := preload("res://scripts/GachaManager.gd")
 const Events := preload("res://scripts/EventsManager.gd")
+const SideQuests := preload("res://scripts/SideQuestManager.gd")
+const Calendar := preload("res://scripts/CalendarExporter.gd")
+const LIGHTING_MODES := ["Live 24/7", "Daylight", "Sunset", "Midnight"]
+const NIGHT_OWLS := ["taxi_uncle", "night_nurse", "med_student", "freelance_coder", "food_critic"]
 const ROOM_NAMES := ["Street", "Main Mart", "Ramen", "Backroom"]
 const DECOR := [
 	["3-Door Chiller", 145, "Chilled drinks and another stop on the shopping route.", 1],
@@ -62,6 +66,9 @@ var menu := Menu.new(self)
 var codex := Codex.new(self)
 var gacha := Gacha.new(self)
 var events := Events.new(self)
+var side_quests := SideQuests.new(self)
+var clock_phase := 0.12 # 0.0..1.0 continuous 24/7 cycle
+var promo_wait := 0.0
 var tip_coins: Array[Sprite2D] = []
 var heartbeat := 0.0
 var last_active_unix := 0
@@ -213,6 +220,8 @@ func reset_save() -> bool:
 	tips_wait = 0.0
 	cat_wait = 0.0
 	vending_wait = 0.0
+	promo_wait = 0.0
+	clock_phase = 0.12
 	hud_wait = 0.0
 	elapsed = 0.0
 	heartbeat = 0.0
@@ -459,6 +468,9 @@ func _process(delta: float) -> void:
 	if combo_wait == 0: combo = 0
 	cat_wait = maxf(0, cat_wait - delta)
 	vending_wait = maxf(0, vending_wait - delta)
+	promo_wait = maxf(0, promo_wait - delta)
+	if data.lighting_mode == 0:
+		clock_phase = fmod(clock_phase + delta / 180.0, 1.0)
 	spawn_wait -= delta
 	var max_browsers := 2 if data.decor.count(true) >= 3 else 1
 	if browsing.size() < max_browsers and (line.size() + browsing.size()) < 4 and spawn_wait <= 0:
@@ -572,20 +584,27 @@ func scan() -> void:
 	var raw_pay: float = float((base_price + data.staff[0] * 4) * (2 if c.vip else 1) * (2 if fever > 0 else 1) + (combo - 1) * 5)
 	if c.is_fav_order:
 		raw_pay *= 1.20
-	var pay: int = roundi(raw_pay * codex.coin_multiplier() * gacha.coin_bonus_multiplier())
+	var pay: int = roundi(raw_pay * codex.coin_multiplier() * gacha.coin_bonus_multiplier() * side_quests.coin_multiplier())
+	var night_bonus: bool = bool(time_atmosphere().is_midnight) and c.regular_id in NIGHT_OWLS
+	if night_bonus:
+		pay = roundi(float(pay) * 1.15)
 	data.customers_served += 1
+	if c.menu_item_id == "hot_coffee" and menu.stars("hot_coffee") >= 2:
+		data.coffees_2star_served += 1
 	if fever <= 0.0:
 		rush_charge = mini(RUSH_GOAL, rush_charge + 1)
 	if c.regular_id != "":
 		codex.record_visit(c.regular_id, c.is_fav_order)
-	if randf() < (0.25 + codex.tip_bonus_chance()):
+	if randf() < (0.25 + codex.tip_bonus_chance() + side_quests.tip_bonus_chance()):
 		# Drop tips in open floor area beside/above the register, well clear of bottom Quest Strip!
 		var landing := Vector2(randf_range(530.0, 650.0), randf_range(1335.0, 1410.0))
 		drop_tip(landing)
 	scan_wait = 0
 	c.bubble.hide()
 	c.at_register = false
-	rooms[1].popup(c.position - Vector2(0, 230), "*BEEP!*   +%d C%s" % [pay, "  ♥" if c.is_fav_order else ""])
+	rooms[1].celebrate_checkout(c.position, c.is_fav_order)
+	var suffix := "  ♥" if c.is_fav_order else ("  ☽" if night_bonus else "")
+	rooms[1].popup(c.position - Vector2(0, 230), "*BEEP!*   +%d C%s" % [pay, suffix])
 	if combo > 1: rooms[1].popup(c.position - Vector2(0, 299), "Rush Combo  ×%d" % combo)
 	var exit := entrance()
 	c.walk([Vector2(c.position.x, exit.y + 105.0), Vector2(exit.x, exit.y + 105.0), exit], c.queue_free)
@@ -616,6 +635,7 @@ func cafe_tips() -> void:
 	data.cafe_rating = mini(15, data.cafe_rating + (2 if data.staff[1] > 0 else 1))
 	if current_room == 2 and not rooms[2].cafe_seats.is_empty():
 		var guest: Sprite2D = rooms[2].cafe_seats.pick_random()
+		rooms[2].spawn_hearts(guest.global_position - Vector2(0, 110), 2)
 		rooms[2].popup(guest.global_position - Vector2(0, 154), "+%d C tip" % pay)
 	commit()
 
@@ -623,17 +643,21 @@ func pet_cat() -> void:
 	if not rooms[0].props.has("sleeping_tabby"): return
 	if events.mochi_fever_ready:
 		data.mochi_petted = true
+		data.mochi_pets += 1
 		data.coins += 25
 		var cat_f: Sprite2D = rooms[0].props.sleeping_tabby
 		rooms[0].bounce(cat_f)
+		rooms[0].spawn_hearts(cat_f.global_position - Vector2(0, 70), 4)
 		rooms[0].popup(cat_f.global_position - Vector2(45, 70), "LUCKY FEVER!  +25 C")
 		events.trigger_mochi_fever()
 		return
 	if cat_wait > 0: return
 	cat_wait = 10
 	data.mochi_petted = true
+	data.mochi_pets += 1
 	var cat: Sprite2D = rooms[0].props.sleeping_tabby
 	rooms[0].bounce(cat)
+	rooms[0].spawn_hearts(cat.global_position - Vector2(0, 70), 3)
 	rooms[0].popup(cat.global_position - Vector2(45, 70), "Purr…  +25 C")
 	data.coins += 25
 	commit("purr")
@@ -674,6 +698,56 @@ func trigger_rush_boost() -> bool:
 	commit("fever")
 	hud.toast("COZY RUSH 2×!", "20s of double checkout coins & super-fast shoppers!", true)
 	return true
+
+func street_promote() -> bool:
+	if promo_wait > 0.0: return false
+	promo_wait = 6.0
+	data.promos_used += 1
+	var vip_wave: bool = (data.promos_used % 5) == 0
+	var ripple_at := entrance() if current_room == 1 else Vector2(540, 1180)
+	if current_room >= 0 and current_room < rooms.size():
+		rooms[current_room].promo_ripple(ripple_at)
+		rooms[current_room].popup(ripple_at - Vector2(0, 90), "VIP Wave Invited!" if vip_wave else "Come on in!")
+	if (line.size() + browsing.size()) < 4:
+		spawn_shopper()
+		if vip_wave and shopper != null:
+			shopper.vip = true
+	else:
+		data.coins += 20
+	commit("upgrade")
+	return true
+
+func cycle_lighting_mode() -> void:
+	data.lighting_mode = (data.lighting_mode + 1) % LIGHTING_MODES.size()
+	commit("restock", true)
+
+func time_atmosphere() -> Dictionary:
+	var p := clock_phase
+	if data.lighting_mode == 1: p = 0.15 # Daylight
+	elif data.lighting_mode == 2: p = 0.52 # Golden Sunset
+	elif data.lighting_mode == 3: p = 0.82 # Cozy Midnight
+	# Smooth curve: 0.0..0.40 Day -> 0.40..0.64 Sunset -> 0.64..0.96 Midnight -> 0.96..1.0 Dawn
+	var sunset := 0.0
+	var night := 0.0
+	var label := "Day"
+	if p >= 0.36 and p < 0.66:
+		sunset = sin(clampf((p - 0.36) / 0.30, 0.0, 1.0) * PI)
+		label = "Sunset"
+	if p >= 0.58 and p < 0.96:
+		night = sin(clampf((p - 0.58) / 0.38, 0.0, 1.0) * PI)
+		if night > 0.35: label = "Night"
+	var wash := Color(0, 0, 0, 0)
+	if night >= sunset and night > 0.02:
+		wash = Color(0.14, 0.17, 0.38, night * 0.30)
+	elif sunset > 0.02:
+		wash = Color(1.0, 0.62, 0.30, sunset * 0.18)
+	return {"label": label, "wash": wash, "sunset": sunset, "night": night, "is_midnight": night > 0.35}
+
+func export_calendar(tabs := []) -> Dictionary:
+	var target: Array = tabs if not tabs.is_empty() else data.expenses
+	var res: Dictionary = Calendar.export_tabs(target)
+	hud.toast("Stealth iPhone Alerts" if res.ok else "Export skipped", str(res.message), res.ok)
+	return res
 
 func pillars() -> Vector3i:
 	return Vector3i(5 + data.decor.count(true) * 9, 5 + (data.staff[0] + data.staff[1] + data.staff[2] + data.staff[3]) * 6, 5 + 18 * data.recipes.size() + data.cafe_rating)

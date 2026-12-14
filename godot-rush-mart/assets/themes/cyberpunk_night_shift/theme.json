@@ -1,0 +1,29 @@
+{
+  "id": "cyberpunk_night_shift",
+  "theme_number": 3,
+  "display_name": "Cyberpunk Night Shift",
+  "fallback_theme": "cozy_mart_topdown",
+  "setting": "Rush Mart 24/7",
+  "description": "Midnight indigo glow with neon mint & magenta-coral accents.",
+  "ambient_tint": "#1B1A4848",
+  "lamp_color": "#4AF2D6",
+  "palette": {
+    "surface": "#EFEBFF",
+    "ink": "#29234A",
+    "text": "#29234A",
+    "border": "#B7AEE0",
+    "accent_mint": "#00D6B8",
+    "accent_gold": "#FFBE3B",
+    "accent_coral": "#FF4D8D"
+  },
+  "slot_tuning": {
+    "character_height_multiplier": 1.18,
+    "zone2_main_mart": { "helper": { "x": 895 } },
+    "zone3_ramen_cafe": {
+      "seated_customer_1": { "after": "ramen_table_1", "dy": 18 },
+      "seated_customer_2": { "after": "ramen_table_2", "dy": 18 },
+      "seated_customer_3": { "after": "ramen_table_3", "dy": 18 },
+      "seated_customer_4": { "after": "ramen_table_4", "dy": 18 }
+    }
+  }
+}

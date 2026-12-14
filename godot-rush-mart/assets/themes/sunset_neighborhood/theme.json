@@ -1,0 +1,29 @@
+{
+  "id": "sunset_neighborhood",
+  "theme_number": 2,
+  "display_name": "Golden Sunset",
+  "fallback_theme": "cozy_mart_topdown",
+  "setting": "Rush Mart 24/7",
+  "description": "Warm apricot skies, terracotta accents, and golden-hour lamp glow.",
+  "ambient_tint": "#FF8C4226",
+  "lamp_color": "#FFB84D",
+  "palette": {
+    "surface": "#FFF0E2",
+    "ink": "#562B24",
+    "text": "#562B24",
+    "border": "#E3B08D",
+    "accent_mint": "#2BB69B",
+    "accent_gold": "#F79824",
+    "accent_coral": "#EA5455"
+  },
+  "slot_tuning": {
+    "character_height_multiplier": 1.18,
+    "zone2_main_mart": { "helper": { "x": 895 } },
+    "zone3_ramen_cafe": {
+      "seated_customer_1": { "after": "ramen_table_1", "dy": 18 },
+      "seated_customer_2": { "after": "ramen_table_2", "dy": 18 },
+      "seated_customer_3": { "after": "ramen_table_3", "dy": 18 },
+      "seated_customer_4": { "after": "ramen_table_4", "dy": 18 }
+    }
+  }
+}

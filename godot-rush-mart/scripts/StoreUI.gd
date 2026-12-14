@@ -25,6 +25,8 @@ var rush_rail_btn: Button
 var rush_rail_ring: Control
 var rush_rail_lbl: Label
 var rush_rail_dot: Panel
+var promo_rail_btn: Button
+var promo_rail_lbl: Label
 var quest_check_badge: Panel
 var gacha_rail_btn: Button
 var gacha_rail_dot: Panel
@@ -369,6 +371,36 @@ func apply_theme() -> void:
 	rush_rail_dot.visible = false
 	interactions.append(rush_rail_btn)
 
+	# Badge 2 (Left): Street Promote Megaphone (Active "call shoppers in!" button, 50pt!)
+	promo_rail_btn = button(left_rail, "", Rect2(0, 152, 124, 124), mint, func(): game.street_promote())
+	for st_name in ["normal", "hover", "pressed"]:
+		var col := mint.lightened(0.08) if st_name == "hover" else (mint.darkened(0.06) if st_name == "pressed" else mint)
+		promo_rail_btn.add_theme_stylebox_override(st_name, cozy_box(col, 62, Color.TRANSPARENT, 8))
+	attach_squash(promo_rail_btn)
+	promo_rail_btn.tooltip_text = "Street Promote — Call fresh shoppers into the Mart!"
+	var mega := Control.new()
+	mega.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	S.place(promo_rail_btn, mega, Rect2(14, 12, 96, 86))
+	mega.draw.connect(func():
+		# Megaphone cone + handle + sound waves
+		var cone := PackedVector2Array([Vector2(22, 42), Vector2(64, 20), Vector2(64, 66), Vector2(22, 52)])
+		mega.draw_colored_polygon(cone, surface)
+		mega.draw_polyline(cone + PackedVector2Array([cone[0]]), ink, 3.5, true)
+		mega.draw_rect(Rect2(28, 52, 11, 20), gold.lerp(game.theme_pack.color("accent_gold"), 0.5))
+		mega.draw_rect(Rect2(14, 40, 10, 14), coral.lerp(game.theme_pack.color("accent_coral"), 0.5))
+		mega.draw_arc(Vector2(66, 43), 12, -0.7, 0.7, 12, ink, 3.5, true)
+		mega.draw_arc(Vector2(66, 43), 21, -0.75, 0.75, 14, ink, 3.0, true)
+	)
+	var p_tag := Panel.new()
+	p_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p_tag.position = Vector2(5, 96)
+	p_tag.size = Vector2(114, 36)
+	p_tag.add_theme_stylebox_override("panel", cozy_box(surface, 17, Color.TRANSPARENT, 4))
+	promo_rail_btn.add_child(p_tag)
+	promo_rail_lbl = S.label(p_tag, "Promo", Rect2(0, -2, 114, 36), 24, ink)
+	promo_rail_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	interactions.append(promo_rail_btn)
+
 	# --- RIGHT SIDE-RAIL (Floating Circular Game Badges, 50pt!) ---
 	rail = Control.new()
 	rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -542,6 +574,11 @@ func _process(delta: float) -> void:
 		rush_rail_btn.position.y = sin(bob_time * 5.2) * 5.0
 	elif is_instance_valid(rush_rail_btn):
 		rush_rail_btn.position.y = 0.0
+	if is_instance_valid(promo_rail_btn):
+		if game.promo_wait <= 0.0:
+			promo_rail_btn.position.y = 152.0 + sin(bob_time * 3.8 + 1.0) * 4.0
+		else:
+			promo_rail_btn.position.y = 152.0
 	if delivery_modal_open and is_instance_valid(delivery_timer_label) and game.events.delivery_active:
 		delivery_timer_label.text = "Tap the 3 requested items before the rider leaves! (%ds)" % ceili(game.events.delivery_timer)
 	if not editing_tab or not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD): return
@@ -606,7 +643,8 @@ func update_live() -> void:
 		gacha_rail_dot.visible = game.data.tickets > 0 and game.data.story_step >= 1
 		gacha_rail_dot_lbl.text = str(mini(99, game.data.tickets))
 	if is_instance_valid(room_pill_label) and game.current_room >= 0:
-		room_pill_label.text = game.ROOM_NAMES[game.current_room]
+		var tod: String = str(game.time_atmosphere().label)
+		room_pill_label.text = game.ROOM_NAMES[game.current_room] if tod == "Day" else "%s · %s" % [game.ROOM_NAMES[game.current_room], tod]
 	if is_instance_valid(income_rate_label):
 		income_rate_label.text = "+%d C/min" % game.idle_rate_per_min()
 	if is_instance_valid(rush_rail_ring):
@@ -614,6 +652,9 @@ func update_live() -> void:
 		var rush_ready: bool = game.rush_charge >= game.RUSH_GOAL and game.fever <= 0.0
 		rush_rail_lbl.text = "2× GO!" if rush_ready else ("%d/%d" % [game.rush_charge, game.RUSH_GOAL])
 		rush_rail_dot.visible = rush_ready
+	if is_instance_valid(promo_rail_lbl):
+		promo_rail_lbl.text = "Promo" if game.promo_wait <= 0.0 else ("%ds" % ceili(game.promo_wait))
+		promo_rail_btn.modulate.a = 1.0 if game.promo_wait <= 0.0 else 0.72
 	update_event_pill()
 	fever.get_parent().visible = game.fever > 0
 	fever.text = "2× FEVER  ·  %ds" % ceili(game.fever)
@@ -639,8 +680,8 @@ func update_dock_dots() -> void:
 			can_staff = true
 			break
 	dock_dots[1].visible = can_staff and past_onboarding
-	# 2: Book (Menu upgrade affordable)
-	var can_menu := false
+	# 2: Book (Menu upgrade affordable or Regular Side-Quest ready to claim)
+	var can_menu: bool = game.side_quests.any_ready()
 	for item: Dictionary in game.menu.ITEMS:
 		if game.menu.can_upgrade(item.id):
 			can_menu = true
@@ -712,7 +753,15 @@ func shade(alpha: float, callback: Callable) -> ColorRect:
 	return dim
 
 func tap_quest() -> void:
-	if game.story.complete(): story_journal()
+	if game.story.complete():
+		var sq: Dictionary = game.side_quests.next_active()
+		if not sq.is_empty() and game.side_quests.is_ready(sq):
+			game.side_quests.claim(str(sq.id))
+		elif not sq.is_empty():
+			book_tab = 2
+			open_page(5)
+		else:
+			story_journal()
 	elif game.story.ready(): game.story.claim()
 	else: game.story.guide()
 
@@ -721,9 +770,22 @@ func update_quest() -> void:
 	var step: int = game.data.story_step
 	var complete: bool = game.story.complete()
 	var ready: bool = game.story.ready()
-	quest_meta.text = "STORY COMPLETE  ·  10/10" if complete else "CH. %d  /  %s" % [chapter + 1, game.story.CHAPTERS[chapter]]
-	quest_text.text = game.story.caption()
-	quest_badge.text = "CLAIM +%d C" % game.story.QUESTS[step][1] if ready else ("Journal  ›" if complete else "Guide  ›")
+	if complete:
+		var sq: Dictionary = game.side_quests.next_active()
+		if not sq.is_empty():
+			var sq_ready: bool = game.side_quests.is_ready(sq)
+			ready = sq_ready
+			quest_meta.text = "REGULAR REQUEST  ·  %s" % str(sq.regular).to_upper()
+			quest_text.text = "%s (%d/%d)" % [str(sq.title), game.side_quests.progress(sq), int(sq.goal)]
+			quest_badge.text = "CLAIM +%d C" % int(sq.coins) if sq_ready else "Requests  ›"
+		else:
+			quest_meta.text = "STORY & REQUESTS COMPLETE"
+			quest_text.text = game.story.caption()
+			quest_badge.text = "Journal  ›"
+	else:
+		quest_meta.text = "CH. %d  /  %s" % [chapter + 1, game.story.CHAPTERS[chapter]]
+		quest_text.text = game.story.caption()
+		quest_badge.text = "CLAIM +%d C" % game.story.QUESTS[step][1] if ready else "Guide  ›"
 	quest.tooltip_text = "%s  ·  %s" % [quest_text.text, quest_badge.text]
 	if ready != quest_ready:
 		quest_ready = ready
@@ -999,9 +1061,11 @@ func research_page() -> void:
 
 func clipboard_page() -> void:
 	var actions := row(110)
-	button(actions, "+ Add Tab", Rect2(17, 15, 297, 79), mint, add_tab, 29)
-	var alert := button(actions, "Preview lock-screen alert", Rect2(330, 15, 596, 79), deep, preview_next, 27)
+	button(actions, "+ Add Tab", Rect2(14, 15, 240, 79), mint, add_tab, 26)
+	var alert := button(actions, "Preview alert", Rect2(268, 15, 310, 79), deep, preview_next, 25)
 	alert.disabled = game.data.expenses.is_empty()
+	var ics_btn := button(actions, "iPhone Alerts (.ics)", Rect2(592, 15, 336, 79), gold, func(): game.export_calendar(), 24)
+	ics_btn.disabled = game.data.expenses.is_empty()
 	if game.data.expenses.is_empty():
 		description(row(120), "No tabs yet. Add a tab to track a monthly due date.", 22, 896, 71, 28)
 	var ordered: Array = game.data.expenses.duplicate()
@@ -1064,11 +1128,12 @@ func detail(tab: Dictionary) -> void:
 	card.tree_exiting.connect(func():
 		if win.focus_exited.is_connected(conceal): win.focus_exited.disconnect(conceal)
 	)
-	button(card, "Preview alert", Rect2(34, 449, 430, 85), tile, preview.bind(tab), 29)
-	var b := button(card, "Settled" if tab.settled else "SETTLE", Rect2(482, 449, 435, 85), gold, func():
+	button(card, "Preview alert", Rect2(34, 449, 282, 85), tile, preview.bind(tab), 26)
+	button(card, "iPhone (.ics)", Rect2(330, 449, 282, 85), deep, func(): game.export_calendar([tab]), 26)
+	var b := button(card, "Settled" if tab.settled else "SETTLE", Rect2(626, 449, 291, 85), gold, func():
 		close_sub()
 		game.settle(tab)
-	, 29)
+	, 27)
 	b.disabled = tab.settled
 	button(card, "Edit", Rect2(34, 550, 430, 85), mint, tab_form.bind(tab), 29)
 	button(card, "Delete", Rect2(482, 550, 435, 85), coral, delete_tab.bind(tab), 29)
@@ -1261,8 +1326,17 @@ func theme_page() -> void:
 			game.toggle_sound()
 			refresh_page()
 	, 25)
-	var palettes := [[mint, gold, coral], [Color("#BD89F4"), Color("#73D8DF"), Color("#F985C6")],
-		[Color("#C48E65"), Color("#E4B766"), Color("#8EA887")]]
+	var light_row := row(104)
+	S.label(light_row, "24/7 Store Lighting", Rect2(24, 14, 580, 42), 30, ink)
+	S.label(light_row, "Cycle Day → Sunset → Midnight Glow (+15% Night Owls!)", Rect2(24, 54, 620, 36), 21, muted)
+	button(light_row, game.LIGHTING_MODES[game.data.lighting_mode], Rect2(660, 18, 270, 68),
+		gold, game.cycle_lighting_mode, 25)
+	var palettes := [
+		[mint, gold, coral],
+		[Color("#FFAC71"), Color("#EA5455"), Color("#F79824")],
+		[Color("#00D6B8"), Color("#29234A"), Color("#FF4D8D")],
+		[Color("#C48E65"), Color("#E4B766"), Color("#8EA887")]
+	]
 	for i in game.theme_pack.CARDS.size():
 		var entry: Array = game.theme_pack.CARDS[i]
 		var card := row(236)
@@ -1352,22 +1426,50 @@ func book_page() -> void:
 	var labels := [
 		"Codex (%d/%d)" % [game.codex.discovered_count(), game.codex.REGULARS.size()],
 		"Menu (%d★)" % game.menu.total_stars(),
-		"Outfits & Charms"
+		"Requests (%d/%d)" % [game.side_quests.claimed_count(), game.side_quests.REQUESTS.size()],
+		"Charms"
 	]
-	for i in 3:
+	for i in 4:
 		var active := book_tab == i
-		var b := button(tabs, labels[i], Rect2(14 + i * 314, 12, 302, 72), mint if active else deep, func():
+		var b := button(tabs, labels[i], Rect2(10 + i * 234, 12, 226, 72), mint if active else deep, func():
 			book_tab = i
 			refresh_page()
-		, 24)
+		, 21)
 		b.disabled = active
 		if active: b.add_theme_stylebox_override("disabled", box(mint, 22))
 	if book_tab == 0:
 		codex_tab()
 	elif book_tab == 1:
 		menu_tab()
+	elif book_tab == 2:
+		requests_tab()
 	else:
 		charms_tab()
+
+func requests_tab() -> void:
+	var summary := row(84)
+	S.label(summary, "Regular Side-Quests: %d/%d  ·  Permanent +%d%% Coins" % [
+		game.side_quests.claimed_count(), game.side_quests.REQUESTS.size(),
+		roundi((game.side_quests.coin_multiplier() - 1.0) * 100.0)
+	], Rect2(22, 16, 908, 52), 25, ink)
+	for req: Dictionary in game.side_quests.REQUESTS:
+		var card := row(174)
+		var claimed: bool = game.side_quests.is_claimed(str(req.id))
+		var prog: int = game.side_quests.progress(req)
+		var goal: int = int(req.goal)
+		var ready: bool = game.side_quests.is_ready(req)
+		var pbox := panel(card, Rect2(18, 22, 114, 128), deep, 22)
+		S.icon(pbox, game.theme_pack.texture("characters/" + str(req.sprite) + ".png"), Rect2(12, 10, 90, 108))
+		S.label(card, str(req.regular), Rect2(148, 8, 530, 40), 30, ink)
+		S.label(card, str(req.title), Rect2(148, 48, 540, 36), 23, muted)
+		var bar_bg := panel(card, Rect2(148, 90, 320, 18), deep, 9)
+		var pct := clampf(float(prog) / maxf(1.0, float(goal)), 0.0, 1.0)
+		if pct > 0.0:
+			panel(bar_bg, Rect2(0, 0, roundi(320.0 * pct), 18), Color("#00C48C") if ready or claimed else game.theme_pack.color("accent_gold"), 9)
+		S.label(card, "Perk: %s  (+%d C, +%d Tickets)" % [str(req.perk), int(req.coins), int(req.tickets)], Rect2(148, 116, 545, 42), 22, ink)
+		var lbl := "Done ✓" if claimed else ("CLAIM!" if ready else "%d/%d" % [prog, goal])
+		var btn := button(card, lbl, Rect2(704, 42, 228, 88), gold if ready else tile, game.side_quests.claim.bind(str(req.id)), 26)
+		btn.disabled = not ready
 
 func codex_tab() -> void:
 	var summary := row(84)

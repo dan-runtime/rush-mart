@@ -218,9 +218,12 @@ func run() -> void:
 
 	var theme_button: Button = game.hud.interactions[1]
 	click(theme_button.get_global_rect().get_center())
-	expect(game.hud.page == 4 and game.hud.list.get_child_count() == 5, "Settings & Themes opens sound toggle, one active and two preview cards")
+	expect(game.hud.page == 4 and game.hud.list.get_child_count() == 7, "Settings & Themes opens sound, lighting, 4 theme cards, and note")
 	var coins: int = game.data.coins
-	expect(not game.theme_pack.activate("cyberpunk_night_shift"), "unshipped themes cannot be activated")
+	expect(not game.theme_pack.activate("norse_tavern"), "unshipped themes cannot be activated")
+	expect(game.theme_pack.activate("sunset_neighborhood") and game.theme_pack.active_id == "sunset_neighborhood", "Golden Sunset theme activates live")
+	expect(game.theme_pack.activate("cyberpunk_night_shift") and game.theme_pack.active_id == "cyberpunk_night_shift", "Cyberpunk Night Shift theme activates live")
+	expect(game.theme_pack.activate(Themes.DEFAULT), "Cozy Mart default theme restores cleanly")
 	expect(game.data.coins == coins and game.current_room == 1, "themes do not change money or room")
 	await capture("themes")
 	game.hud.close_page()
@@ -540,16 +543,29 @@ func test_v9_megahook() -> void:
 	game.events.mochi_fever_ready = true
 	expect(game.events.trigger_mochi_fever() and game.fever >= 19.5 and game.data.fevers_triggered >= 1,
 		"Mochi Lucky Fever activates 20s Rush Hour")
-	# 8. Open Book & Gacha UI pages cleanly + verify v10 P0-P4 guarantees
+	# 8. Open Book (all 4 tabs) & Gacha + verify v10/v11 guarantees
 	for ing: String in game.INGREDIENTS:
 		expect(game.theme_pack.texture("ui/tokens/token_" + ing + ".png") != null, "R&D token %s is bundled inside shipped theme" % ing)
 	expect(not game.hud.blocks_world(root.get_canvas_transform() * Vector2(590, 1370)), "real floor tip drop zone is clear of the bottom Quest Strip")
 	expect(game.idle_rate_per_min() == maxi(1, roundi(game.base_idle_rate_per_min())), "HUD C/min ticker matches offline idle rate formula")
+	# v11: Street Promote, 24/7 Lighting Cycle, Regular Side-Quests, Stealth .ics Calendar Export
+	game.promo_wait = 0.0
+	expect(game.street_promote() and game.data.promos_used >= 1 and game.promo_wait > 0.0, "Street Promote calls shoppers and starts cooldown")
+	game.data.lighting_mode = 3
+	expect(game.time_atmosphere().is_midnight and game.time_atmosphere().label == "Night", "Midnight lighting mode activates Night atmosphere")
+	game.data.lighting_mode = 0
+	game.data.coffees_2star_served = 3
+	expect(game.side_quests.claim("nurse_brew") and game.side_quests.is_claimed("nurse_brew"), "Regular Side-Quest can be claimed for permanent perk")
+	var ics_text: String = game.Calendar.build_ics(game.data.expenses)
+	expect(ics_text.contains("BEGIN:VCALENDAR") and ics_text.contains("RRULE:FREQ=MONTHLY") and ics_text.contains("Store Power & Coolers"), "stealth .ics export builds valid monthly reminders")
+	expect(not ics_text.contains("Keep the cold aisle running."), "stealth .ics export never leaks private manager notes")
 	game.hud.open_page(5)
 	expect(game.hud.page == 5, "Collection Book opens cleanly")
 	game.hud.book_tab = 1
 	game.hud.rebuild()
 	game.hud.book_tab = 2
+	game.hud.rebuild()
+	game.hud.book_tab = 3
 	game.hud.rebuild()
 	game.hud.open_page(6)
 	expect(game.hud.page == 6, "Gachapon page opens cleanly")

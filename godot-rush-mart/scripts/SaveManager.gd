@@ -50,6 +50,11 @@ var codex_mementos: Array = []
 var store_stars := 1.0
 var deliveries_done := 0
 var fevers_triggered := 0
+var coffees_2star_served := 0
+var mochi_pets := 0
+var promos_used := 0
+var side_quests_claimed: Array = []
+var lighting_mode := 0
 var monthly_tab_rewards := {}
 var persist := true
 var path := PATH
@@ -114,6 +119,11 @@ func restore(data: Dictionary) -> void:
 	store_stars = clampf(float(data.get("store_stars", 1.0)), 1.0, 5.0)
 	deliveries_done = maxi(0, int(data.get("deliveries_done", 0)))
 	fevers_triggered = maxi(0, int(data.get("fevers_triggered", 0)))
+	coffees_2star_served = maxi(0, int(data.get("coffees_2star_served", 0)))
+	mochi_pets = maxi(0, int(data.get("mochi_pets", 0)))
+	promos_used = maxi(0, int(data.get("promos_used", 0)))
+	if data.get("side_quests_claimed") is Array: side_quests_claimed = data.side_quests_claimed
+	lighting_mode = clampi(int(data.get("lighting_mode", 0)), 0, 3)
 	if data.get("monthly_tab_rewards") is Dictionary: monthly_tab_rewards = data.monthly_tab_rewards
 	sound_enabled = bool(data.get("sound_enabled", true))
 	crates = maxi(0, int(data.get("crates", 3)))
@@ -168,6 +178,8 @@ func save() -> void:
 		"equipped_outfit": equipped_outfit, "charms": charms, "recipe_scrolls": recipe_scrolls,
 		"menu_stars": menu_stars, "codex_visits": codex_visits, "codex_mementos": codex_mementos,
 		"store_stars": store_stars, "deliveries_done": deliveries_done, "fevers_triggered": fevers_triggered,
+		"coffees_2star_served": coffees_2star_served, "mochi_pets": mochi_pets, "promos_used": promos_used,
+		"side_quests_claimed": side_quests_claimed, "lighting_mode": lighting_mode,
 		"monthly_tab_rewards": monthly_tab_rewards}))
 	file.flush()
 	var err := file.get_error()

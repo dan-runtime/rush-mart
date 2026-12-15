@@ -88,7 +88,10 @@ func _process(delta: float) -> void:
 	flash = maxf(0, flash - delta)
 	var target: Dictionary = t.current_target()
 	skip.visible = active
-	skip.position = hud.mute.global_position + Vector2(-269, 24)
+	var wallet: Rect2 = hud.wallet_panel.get_global_rect()
+	var gear: Rect2 = hud.mute.get_global_rect()
+	skip.position = Vector2((wallet.end.x + gear.position.x - skip.size.x) * 0.5,
+		wallet.get_center().y - skip.size.y * 0.5)
 	hole = Rect2()
 	gentle = target.observe or t.step == "scan_second"
 	hand = active and not target.observe and (t.step != "scan_third" or t.ready_time >= 4)
@@ -107,6 +110,10 @@ func _process(delta: float) -> void:
 	pill.position = Vector2((size.x - pill.size.x) / 2, 310 if hole.get_center().y > size.y * 0.48 else size.y - 553)
 	if not active and not hole.has_area(): pill.position.y = 478
 	if t.step == "serve_drink": pill.position.y = 295
+	var header_bottom: float = hud.mute.get_global_rect().end.y
+	if hud.room_sign.visible: header_bottom = hud.room_sign.get_global_rect().end.y
+	var dock_top: float = hud.tip.get_parent().get_global_rect().position.y
+	pill.position.y = clampf(pill.position.y, header_bottom + 40.0, dock_top - pill.size.y - 24.0)
 	queue_redraw()
 
 func _draw() -> void:

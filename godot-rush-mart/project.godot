@@ -2,7 +2,7 @@ config_version=5
 
 [application]
 config/name="Rush Mart 24/7"
-config/version="12.0.0"
+config/version="12.1.0"
 run/main_scene="res://scenes/MainStore.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 

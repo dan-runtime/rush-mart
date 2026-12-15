@@ -75,7 +75,7 @@ func claim_story() -> void:
 	var reward: Array = game.story.QUESTS[step]
 	expect(game.hud.quest_badge.text == "CLAIM +%d C" % reward[1], "quest pill shows the exact reward")
 	click(game.hud.quest.get_global_rect().get_center())
-	expect(game.data.story_step == step + 1 and game.data.coins == coins + reward[1] and game.data.story_xp == xp + reward[2], "claim advances and pays Coins and XP")
+	expect(game.data.story_step == step + 1 and game.data.coins == coins + reward[1] and game.data.story_xp == xp + reward[2], "claim %d advances and pays Coins and XP (step %d, coins %+d, XP %+d)" % [step, game.data.story_step, game.data.coins - coins, game.data.story_xp - xp])
 
 func connected_door(room: int, key: String, next: int) -> void:
 	var door: Rect2 = game.rooms[room].doorway(key)
@@ -97,6 +97,95 @@ func capture(key: String) -> void:
 	await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()
 	if image != null: image.save_png(OS.get_environment("TEMP").path_join("rush-mart-" + key + ".png"))
+
+# Count protruding pips even when their notification is inactive.
+func pin_bounds(pin: Button) -> Rect2:
+	var bounds := pin.get_global_rect()
+	for child in pin.get_children():
+		if child is Panel: bounds = bounds.merge(child.get_global_rect())
+	return bounds
+
+func check_hud_spacing() -> void:
+	var h: Control = game.hud
+	var center := root.get_visible_rect().get_center().x
+	var wallet: Rect2 = h.wallet_panel.get_global_rect()
+	var tickets: Rect2 = h.ticket_panel.get_global_rect()
+	var stub: Control = h.ticket_panel.get_child(0)
+	var sign: Rect2 = h.room_sign.get_global_rect()
+	var rate: Rect2 = h.rate_tag.get_global_rect()
+	expect(h.coin_icon.get_global_rect().position.x - h.story_button.get_global_rect().end.x >= 24, "portrait clears coin medallion")
+	expect(stub.get_global_rect().position.x - wallet.end.x >= 24, "wallet clears ticket stub")
+	expect(h.mute.get_global_rect().position.x - tickets.end.x >= 24, "tickets clear gear")
+	expect(is_equal_approx(rate.get_center().x, wallet.get_center().x) and is_equal_approx(sign.get_center().x, center), "rate and room sign are centered")
+	expect(h.sign_crest.get_global_rect().position.y - maxf(rate.end.y, tickets.end.y) >= 24, "crest clears rate and tickets")
+	var fever: Rect2 = h.fever.get_parent().get_global_rect()
+	expect(fever.position.x - sign.end.x >= 24 and fever.end.x < h.right_rail.global_position.x and not fever.intersects(rate), "fever clears sign, rate and pins")
+
+	var daily: Button = h.daily_rail_btn
+	var event: Button = h.event_rail_btn
+	var was_daily := daily.visible
+	var was_event := event.visible
+	var time: float = h.bob_time
+	var charge: int = game.rush_charge
+	game.rush_charge = game.RUSH_GOAL
+	daily.visible = true
+	event.visible = true
+	var smallest := INF
+	var header_gap := INF
+	for i in 160:
+		h.bob_time = i * 0.07
+		h.position_charms()
+		var rush := pin_bounds(h.rush_rail_btn)
+		var gacha := pin_bounds(h.gacha_rail_btn)
+		var gift := pin_bounds(daily)
+		header_gap = minf(header_gap, rush.position.y - h.story_button.get_global_rect().end.y)
+		header_gap = minf(header_gap, gacha.position.y - h.mute.get_global_rect().end.y)
+		smallest = minf(smallest, pin_bounds(h.promo_rail_btn).position.y - rush.end.y)
+		smallest = minf(smallest, gift.position.y - gacha.end.y)
+		smallest = minf(smallest, pin_bounds(event).position.y - gift.end.y)
+	daily.visible = false
+	h.position_charms()
+	expect(pin_bounds(event).position.y - pin_bounds(h.gacha_rail_btn).end.y >= 24, "event clears Gacha without Gift")
+	daily.visible = was_daily
+	event.visible = was_event
+	h.bob_time = time
+	game.rush_charge = charge
+	h.position_charms()
+	expect(header_gap >= 28 and smallest >= 24, "bobbing pins and badges clear header and adjacent banners")
+
+	var passage: Rect2 = game.rooms[1].doorway("staff_passage")
+	expect(not h.blocks_world(root.get_canvas_transform() * passage.get_center()), "staff passage remains tappable")
+	var memo: Rect2 = h.quest.get_global_rect().merge(h.quest_stamp.get_global_rect())
+	var cue: Rect2 = h.tip.get_parent().get_global_rect()
+	var floor_tip := root.get_canvas_transform() * Vector2(590, 1370)
+	expect(not h.blocks_world(floor_tip) and floor_tip.y < cue.position.y, "floor tip stays above the cue and tappable")
+	expect(memo.position.y - cue.end.y >= 18, "cue clears memo")
+	expect(memo.end.y <= h.dock.global_position.y and h.tray.global_position.y - memo.end.y >= 18, "memo clears dock and tray")
+	var tray: Rect2 = h.tray.get_global_rect()
+	var edge := tray.position.x
+	for i in h.dock_buttons.size():
+		var tab: Button = h.dock_buttons[i]
+		var rect := tab.get_global_rect()
+		var icon: TextureRect = tab.get_child(0)
+		var badge: Panel = h.dock_dots[i]
+		expect(rect.position.x - edge >= (24 if i == 0 else 14), "tray padding and tab gutters")
+		# The held sprite grows around its bottom pivot while rising above the rim.
+		var held_top: float = icon.global_position.y - h.TAB_LIFT - icon.pivot_offset.y * (h.TAB_SCALE - 1.0)
+		expect(minf(held_top, badge.global_position.y) - memo.end.y >= 18, "held tab art and pip clear quest")
+		edge = rect.end.x
+	expect(tray.end.x - edge >= 24 and is_equal_approx(tray.get_center().x, center), "centered tray with right padding")
+
+	# Exercise each reveal width synchronously, then restore the actual unlocks.
+	for count in range(1, h.dock_buttons.size() + 1):
+		for i in h.dock_buttons.size():
+			h.dock_buttons[i].visible = i < count
+		h.layout_tabs()
+		tray = h.tray.get_global_rect()
+		var first: Rect2 = h.dock_buttons[0].get_global_rect()
+		var last: Rect2 = h.dock_buttons[count - 1].get_global_rect()
+		expect(is_equal_approx(tray.get_center().x, center) and is_equal_approx(first.position.x - tray.position.x, 26.0)
+			and is_equal_approx(tray.end.x - last.end.x, 26.0), "centered tray with %d unlocked tabs" % count)
+	h.reveal_features()
 
 func test_reset(temp_save: String) -> void:
 	# Reuse the real persistence path with a disposable file, never the player's save.
@@ -211,6 +300,7 @@ func run() -> void:
 	expect(not game.hud.is_overlay_open(), "no permanent bottom panel")
 	expect(game.data.expenses.size() == 9, "nine fictional clipboard tabs")
 	expect(game.theme_pack.active_id == Themes.DEFAULT and game.theme_pack.color("surface") == Color("#FFF8EE"), "the approved theme supplies its palette")
+	check_hud_spacing()
 	await capture("starter")
 	if OS.get_cmdline_user_args().has("--capture") and DisplayServer.get_name() != "headless":
 		var f11 := InputEventKey.new()
@@ -271,6 +361,7 @@ func run() -> void:
 	if DisplayServer.get_name() != "headless":
 		expect(tall.y > 2300 and is_equal_approx(tall.x, 1080.0), "19.5:9 extends vertical space without narrowing the scene")
 	expect(game.hud.quest.get_global_rect().end.y <= game.hud.dock.global_position.y, "the thumb-zone quest strip sits cleanly above the bottom dock")
+	check_hud_spacing()
 	await capture("tall")
 	root.size = Vector2i(450, 800)
 	await process_frame
@@ -606,7 +697,7 @@ func uid_lines(ics: String) -> Array[String]:
 ## v11.1 hardening regressions. Starts from the fresh Day-1 game left by test_reset().
 func test_v11_1() -> void:
 	if is_instance_valid(game.hud.dialogue_card): press(game.hud.dialogue_card, "Skip")
-	expect(str(ProjectSettings.get_setting("application/config/version")) == "12.0.0", "project version is 12.0.0")
+	expect(str(ProjectSettings.get_setting("application/config/version")) == "12.1.0", "project version is 12.1.0")
 	expect(game.sfx.channels.size() == 3 and game.sfx.SFX_CHANNELS == 3, "sound cues use a pool of three channels")
 
 	# 1. Queue capacity: extra spawns and promos never create a 4th shopper.
@@ -969,6 +1060,10 @@ func test_guided_ftue() -> bool:
 	expect(game.current_room == 1 and game.zoom_target == 1 and shoppers() == 1, "wrong tap and zoom stay gated")
 	if not await wait_checkout(): return false
 	await process_frame
+	var skip: Rect2 = game.hud.tutorial_overlay.skip.get_global_rect()
+	var wallet: Rect2 = game.hud.wallet_panel.get_global_rect()
+	expect(skip.position.x - wallet.end.x >= 24 and game.hud.mute.global_position.x - skip.end.x >= 24
+		and is_equal_approx(skip.get_center().y, wallet.get_center().y), "Skip Tutorial aligns with the wallet and clears both controls")
 	await capture("ftue-step1")
 	expect(hit_art(1, "checkout"), "physical register has a hit area")
 	expect(game.hud.quest.is_visible_in_tree() and "1/3" in game.hud.quest_text.text and game.data.ftue_tip_pending, "register reveals memo and pending tip")
